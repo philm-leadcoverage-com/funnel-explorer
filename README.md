@@ -12,8 +12,8 @@ PURPOSE
 Reads a HubSpot COMPANIES export (a CSV file) and turns it into ONE password-protected web
 page (index.html, with a small assets folder next to it). The page shows how every company moved
 through the lifecycle funnel (Subscriber -> Lead -> MQL -> SQL -> Opp -> Customer)
-month by month, as a Sankey diagram, with a search box, "Random" buttons, clickable
-stage boxes and links back to the HubSpot records.
+month by month, as a Sankey diagram, with a search box, a Random menu, Dates, Show/Hide and Ribbon width
+menus, clickable stage boxes and links back to the HubSpot records.
 
 WHAT YOU GET
 ------------
@@ -75,12 +75,10 @@ Every time the script starts (while SHOW_DIALOG = True) a small window asks for:
       HubSpot portal ID        drop-down of the accounts in HUBSPOT_ACCOUNTS, in alphabetical order;
                                nothing selected = company names are not links. The first entry,
                                "Other - Type ID", shows a box where you type any other portal ID
-      Save PNG                 tick to also save a picture (NOT password protected)
-      Ribbon scale             log, sqrt or none
       HubSpot export (CSV)     file picker
       Random Success picks companies created before
-                               (italic) calendar picker; only the Random success
-                               button uses it, the Random button can pick any charted company;
+                               (italic) calendar picker; only Random success and Random
+                               qualified lead use it, plain Random can pick any charted company;
                                default = 3 months before today
       Pre-bucket name          (at the bottom) the label of the extra box for companies created before
                                the start date; starts as PRE_BUCKET_NAME
@@ -90,12 +88,14 @@ the drop-down, you can change the box afterwards, and it is ignored while auto-d
 more fields are filled only while they are still at their defaults: a heading of "Funnel Tracking" becomes "<Client> Funnel Tracking", and a
 blank password becomes the client name in lower case, with every run of spaces and special
 characters turned into one hyphen, plus "-funnel" (Century Supply Chain Solutions ->
-century-supply-chain-solutions-funnel); the Show box is then ticked so the password can be read. A
+century-supply-chain-solutions-funnel); the Show box is then ticked so the password can be read. A client
+listed in ACCOUNT_PASSWORDS (clients.py) gets that password instead (today only Unilog). A
 heading or password you typed yourself is never changed. A password made this way can be guessed
 by anyone who knows the client's name, so replace it when the data matters.
 What you choose REPLACES the matching constants for that run only (PASSWORD, PAGE_HEADING,
-HUBSPOT_PORTAL_ID, AUTODETECT_DATE, START, SAVE_PNG, SCALE, RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME
-and the CSV file). The moment you press Run is remembered too: it names the run's output folder (see
+HUBSPOT_PORTAL_ID, AUTODETECT_DATE, START, RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME
+and the CSV file). SAVE_PNG and SCALE are no longer in the window: the camera button on the report saves a picture,
+and the Ribbon width menu on the report switches the scale (SCALE only sets which one the page opens with: "log", "fit", "sqrt" or "none"). The moment you press Run is remembered too: it names the run's output folder (see
 WHAT YOU GET). Everything else still comes from the constants block. Press Cancel (or close the
 window) to stop without generating anything. Set SHOW_DIALOG = False to skip the window and
 use the constants as written. If no window can be opened (no tkinter, or a computer with no
@@ -270,13 +270,61 @@ different: the script downloads it ONCE when it runs and builds it into the page
 shows (if that download fails the page loads it from the web instead and the saved picture
 leaves it out).
 
-THE RANDOM BUTTONS AND THE JOURNEY HIGHLIGHT
---------------------------------------------
+THE TOOLBAR MENUS AND THE JOURNEY HIGHLIGHT
+-------------------------------------------
+Four menus on the toolbar share one design: click the button to open the menu, click an item to choose it,
+press Esc or click anywhere else to close it. They also work from the keyboard (Down arrow opens, Up and Down
+move, Home and End jump, Enter chooses). A menu with something switched on has a light blue button.
+
+THE RANDOM MENU: a split button. The button picks a company of the kind shown on it (click again for another
+one); the arrow next to it opens the list of kinds, and choosing a kind picks one at once and keeps that kind on
+the button. "None" in the list removes the selected company, like Clear. The kinds:
 "Random" selects any charted company. "Random success" selects a company that
   * is NOW an Opportunity or a Customer,
   * was not always one: it STARTED below MQL (as a Subscriber or Lead, not created at MQL or SQL),
-  * PASSED THROUGH BOTH MQL AND SQL without skipping a step (MQL followed directly by SQL, each with its own date),
+  * PASSED THROUGH AT LEAST ONE of MQL or SQL (one is enough, and a visit to Other and back is fine),
   * and was created before the date asked for in the setup window (RANDOM_CREATED_BEFORE).
+"Random qualified lead" selects a company that is NOW in MQL or SQL and was a Subscriber or Lead before, with the
+same created-before date.
+
+THE DATES MENU chooses which months the chart shows (default "All"). The choices follow HubSpot's date picker:
+Last 7, 14, 30, 60, 90 and 180 days, This month, Last month, This quarter, Last quarter, This year, Last year, and
+a Custom range (From and To). They are worked out from the date on the computer that opens the page. A month
+STAYS when any day of it falls inside the range (Last 14 days on 5 December keeps November and December), the
+columns left are spread evenly across the chart, and the Pre column (companies created before the chart starts)
+stays only while the first month does. A choice with no month of the chart inside it is greyed out. Only the
+columns change: the boxes keep the same numbers, the popups and Copy funnel still cover every month, and the
+chart is as wide as the width rule needs for the columns left (MIN_COL_PX each), so a short range fills the
+window. The saved picture shows only the months on screen.
+
+THE SHOW/HIDE MENU hides kinds of ribbon (tick as many as you like; the menu stays open while you tick):
+  * "Hide downward movement": the dark grey ribbons (companies that moved back down the funnel).
+  * "Hide lateral movement": the light grey ribbons (companies that stayed in the same stage).
+  * "Hide skipped stages": only the ribbons that go from the first stage (Subscriber, Prospect or Target) or Lead
+    straight to Opp or Customer (Sub > Opp, Sub > Cust, Lead > Opp, Lead > Cust). No other ribbon is touched.
+  * "Show everything" brings them all back.
+Only the drawing changes: the numbers, popups and company lists stay the same, a hidden ribbon cannot be hovered or
+clicked, the line under the chart title stops naming a kind of ribbon that is hidden, and the saved picture shows
+what is on screen.
+
+THE RIBBON WIDTH MENU switches between Log, Fit, Square root and True size without rebuilding the page (the layout
+of all four is built in advance). Fit is the cube root (FIT_POWER = 1/3 in settings.py): it squeezes big and small
+groups more than Square root and less than Log. A smaller FIT_POWER moves it towards Log, 0.5 is the same as Square
+root.
+
+THE DARK MODE BUTTON (last on the toolbar) switches the page and the chart between the light and the dark look and
+then reads "Light mode". The choice is kept in the browser (localStorage, key "funnelTheme"); with no saved choice the
+page opens light. All page colors are CSS variables at the top of funnel.css (:root for light, html.dark for dark), so
+the palette is changed in one place; the chart's dark colors are DARK_LOOK in funnel.js. In the dark look the grey
+ribbons are drawn lighter and the colored ones more solid. A picture saved with the camera is ALWAYS drawn in the
+light look. The buttons and menus are soft blue, Clear is rose, and a menu with something switched on is solid blue.
+The password screen (lock.html) is not themed.
+
+THE EXCLUDED NOTE under the title ("1,057 more in HubSpot excluded from this graph") is a link. It opens the same
+window as a stage box for the companies that are not on the chart, with the filter, the sort buttons and the
+"Show only" boxes (all ticked), and shows the reason each one is left out. Clicking a name shows its details and
+the reason; there is no journey line because it has none.
+
 The pink highlight follows the selected company's journey box by box. The boxes show where a company is at the
 END of each month, so a company that moves through several stages inside one month would look as if it jumped.
 The highlight therefore also outlines the stages it only passed THROUGH during a month: a company that was a Lead
@@ -300,20 +348,6 @@ The month names (and the Pre bucket name) are frozen: they sit in one row just a
 the chart and stay at the top of the chart box while you scroll up and down (they scroll sideways with the
 chart). The counts under them (+new, carried-over, total) scroll away as usual. The last month is the month so
 far; it is not marked "(to date)".
-
-CLICKING A RIBBON, MARKED DATES AND STAGE HOVER TEXT
-----------------------------------------------------
-Clicking a ribbon (not a box) opens the same company popup for that move: the companies that went from one stage at one
-month end to another stage at the next month end, or from the Pre box into a stage. The popup says whether they
-stayed, moved up or moved down. Helper ribbons do nothing.
-Two optional settings in funnel/settings.py are empty by default, so a run without them looks exactly as before:
-  MARKED_DATES   a list of (date, short text) pairs, for example [(pd.Timestamp("2025-03-04"), "Contacts import")].
-                 The text is written in red-orange under the month the date falls in, at the bottom of the chart, so a
-                 bulk import or bulk stage change is not read as growth. Setting any adds blank space below the chart.
-  STAGE_HOVER    a list of texts, one per LABELS entry in the same order. The text is added to the hover bubble of
-                 that stage's boxes.
-To rebuild an older export without an empty current month, set the environment variable FUNNEL_ASOF (for example
-FUNNEL_ASOF=2026-10-31) before the run. It replaces today's date as the right edge of the chart.
 
 THE CAMERA BUTTON
 -----------------
