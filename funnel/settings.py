@@ -344,6 +344,7 @@ class RunSettings:
     pre_name: str = PRE_BUCKET_NAME               # label of the box for companies created before the start
     csv: str = CSV                                # the HubSpot export to read
     deals_csv: str = DEALS_CSV                    # the HubSpot deals export (blank = no deal flow)
+    input_notes: tuple = ()                       # what the scan of the input folder decided (shown in the setup window)
     show_dialog: bool = SHOW_DIALOG               # open the setup window first?
     show_progress: bool = SHOW_PROGRESS           # show the progress window while building?
     password_copied: bool = False                 # the setup window copied the password to the clipboard
