@@ -83,7 +83,7 @@ def build_page_and_write_files(ctx: Context) -> None:
     def inner_page(vctx: Context) -> str:
         """Fill in the page template for ONE variant (one combination of the Show/Hide choices)."""
         if vctx.n_excluded:
-            excluded_text = f"{vctx.n_excluded:,} more in HubSpot excluded from this graph"
+            excluded_text = f"{vctx.n_excluded:,} excluded"
         elif vctx.n_excluded_shown:
             excluded_text = f"{vctx.n_excluded_shown:,} companies excluded by default are shown in this graph"
         else:
@@ -96,8 +96,8 @@ def build_page_and_write_files(ctx: Context) -> None:
                 .replace("__FORCLIENT__", html.escape(for_client))                       # " for <client name>" (or nothing)
                 .replace("__CREATED_AT__", html.escape(created_at_text))                 # when this run happened
                 .replace("__PICTURE_CREDIT__",                                           # credit line inside saved pictures
-                         html.escape(f"Created by {PICTURE_CREATED_BY}{for_client} on {created_at_text}", quote=True))
-                .replace("__EXCLUDED__", html.escape(excluded_text))                     # "N more in HubSpot excluded ..." note
+                         html.escape(f"By {PICTURE_CREATED_BY}{for_client} on {created_at_text}", quote=True))
+                .replace("__EXCLUDED__", html.escape(excluded_text))                     # "N excluded" note
                 .replace("__CSS_V__", css_v).replace("__JS_V__", js_v).replace("__PLOTLY_V__", plotly_v)   # cache-busting codes
                 .replace("__WRAPSTYLE__", wrap_style).replace("__PLOT__", vctx.plot_html)  # chart width and the chart itself
                 .replace("__DATA__", vctx.data_json))                                    # the data, replaced last (it is big)
