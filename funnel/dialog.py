@@ -38,7 +38,7 @@ def default_setup_values(cfg: RunSettings) -> dict[str, Any]:
         auto-detect date    off
         start date          the first day of the PREVIOUS calendar quarter, so the chart
                             covers the previous quarter and the current one
-        random-before date  exactly 3 months before today (for the Random success button)
+        random-before date  the first day of the current month (for the Random success button)
         pre-bucket name     the text of PRE_BUCKET_NAME in the constants block
         file                the CSV given on the command line, otherwise all-companies.csv
                             next to this script if it exists, otherwise blank
@@ -56,11 +56,6 @@ def default_setup_values(cfg: RunSettings) -> dict[str, Any]:
     if prev_quarter < 0:                                      # current quarter is Q1: go back to last year's Q4
         prev_quarter, prev_year = 3, today.year - 1
     start_default = date(prev_year, prev_quarter * 3 + 1, 1)
-    # Exactly 3 months before today; if that month is shorter (31 May -> 28/29 Feb) use its last day.
-    month, year = today.month - 3, today.year           # subtract 3 months ...
-    if month < 1:                                       # ... and wrap into the previous year if needed
-        month, year = month + 12, year - 1
-    three_months_ago = date(year, month, min(today.day, calendar.monthrange(year, month)[1]))
     # One entry per field of the window; SetupWindow reads these keys.
     return {
         "password": "",                                 # blank = no password
@@ -68,7 +63,7 @@ def default_setup_values(cfg: RunSettings) -> dict[str, Any]:
         "portal_id": "",                                # blank = nothing selected = company names are not HubSpot links
         "autodetect": False,                            # start at the oldest company?
         "start": start_default,                         # start of the previous quarter
-        "random_before": three_months_ago,              # the Random success button picks companies created before this
+        "random_before": today.replace(day=1),          # the Random success button picks companies created before the current month
         "pre_name": cfg.pre_name,                    # label of the box for companies created before the start date
         "csv": cfg.csv if os.path.isfile(cfg.csv) else "",      # pre-select the default export when it exists
         "deals_csv": cfg.deals_csv if cfg.deals_csv and os.path.isfile(cfg.deals_csv) else "",
