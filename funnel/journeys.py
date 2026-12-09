@@ -13,20 +13,25 @@ from .settings import (
 )
 
 
-def in_deal_pipeline_now(ctx: Context, i: int) -> bool:
-    """Is the company in a deal pipeline stage in the latest month (a stage that is not Closed Lost)?
+def deal_pipeline_level_now(ctx: Context, i: int) -> int:
+    """The deal stage level the company is in during the latest month (a stage that is not Closed Lost), or -1.
 
     Needs the deals export; without it nobody is. Remembered in ``ctx.pipe_now``.
     """
     if ctx.open_snap is None or not ctx.deals:
-        return False
+        return -1
     if ctx.pipe_now is None:
         nlife = len(ctx.BUCKET_KEYS)
         kinds = {s["id"]: s["kind"] for s in ctx.deals.stages}
         last = ctx.open_snap[:, ctx.K - 1]
-        ctx.pipe_now = {int(ctx.all_idx[r]) for r in range(len(last))
+        ctx.pipe_now = {int(ctx.all_idx[r]): int(last[r]) for r in range(len(last))
                         if int(last[r]) >= nlife and kinds.get(int(last[r]), "lost") != "lost"}
-    return i in ctx.pipe_now
+    return ctx.pipe_now.get(i, -1)
+
+
+def in_deal_pipeline_now(ctx: Context, i: int) -> bool:
+    """Is the company in a deal pipeline stage in the latest month (a stage that is not Closed Lost)?"""
+    return deal_pipeline_level_now(ctx, i) >= 0
 
 
 def random_kind(ctx: Context, i: int) -> str:

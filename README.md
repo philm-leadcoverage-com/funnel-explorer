@@ -94,7 +94,7 @@ heading or password you typed yourself is never changed. A password made this wa
 by anyone who knows the client's name, so replace it when the data matters.
 What you choose REPLACES the matching constants for that run only (PASSWORD, PAGE_HEADING,
 HUBSPOT_PORTAL_ID, AUTODETECT_DATE, START, RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME
-and the CSV file). SAVE_PNG and SCALE are no longer in the window: the camera button on the report saves a picture,
+and the CSV file). SAVE_PNG and SCALE are no longer in the window: the Export menu on the report saves a picture (Image),
 and the Ribbon width menu on the report switches the scale (SCALE only sets which one the page opens with: "log", "ln", "cbrt", "sqrt", "none" or "fit"). The moment you press Run is remembered too: it names the run's output folder (see
 WHAT YOU GET). Everything else still comes from the constants block. Press Cancel (or close the
 window) to stop without generating anything. Set SHOW_DIALOG = False to skip the window and
@@ -293,7 +293,7 @@ a Custom range (From and To). They are worked out from the date on the computer 
 STAYS when any day of it falls inside the range (Last 14 days on 5 December keeps November and December), the
 columns left are spread evenly across the chart, and the Pre column (companies created before the chart starts)
 stays only while the first month does. A choice with no month of the chart inside it is greyed out. Only the
-columns change: the boxes keep the same numbers, the popups stay the same, Copy funnel has its own period list (see below), and the
+columns change: the boxes keep the same numbers, the popups stay the same, Export (Funnel) has its own period list (see below), and the
 chart is as wide as the width rule needs for the columns left (MIN_COL_PX each), so a short range fills the
 window. The saved picture shows only the months on screen.
 
@@ -315,7 +315,16 @@ log widths and chooses the largest prebuilt layout whose height fits the chart a
 when the window is resized). SCALE in settings.py sets which one the page opens with ("log", "ln", "cbrt", "sqrt",
 "none" or "fit"); FIT_BASE_SCALE ("ln") sets the widths Fit uses.
 
-THE COPY FUNNEL BUTTON is a split button like Random. The button copies the funnel text for the period shown on it;
+THE EXPORT BUTTON (it was called Copy) is a split button like Random. It has two choices, a format and a content.
+Formats: Copy to Clipboard (text), CSV, TXT (the clipboard text saved as a .txt file), MD (the CSV content as a Markdown
+table) and Image (a PNG picture of the page, the old camera button; the content choice is greyed out for Image).
+Content: Funnel (the old Copy funnel text), Detailed Success, Detailed Qualified Leads, or Detailed Success + QL.
+The Detailed choices list one company per line, newest first (by the date the company entered its current stage,
+or its created date when that is missing), grouped Customer first, then the deal pipeline stages (highest stage first),
+then Opportunity, then SQL and MQL for the qualified leads. Every Detail and meta field is included: CSV and MD use one
+column per field (blank when a company has no value), TXT and the clipboard use a text block per company.
+Each deal pipeline has a check box; untick one to leave out the companies whose current deal stage is in that pipeline.
+For Funnel, the button copies the funnel text for the period shown on it;
 by default that is only the newest month on the chart ("Current month"). The arrow lists Current month, All months,
 the same presets as the Dates menu (Last 7 days ... Last year, each with its month count, a month counts when any
 part of it overlaps the period) and a Custom range. Choosing one copies at once and keeps the choice on the button.
@@ -325,8 +334,7 @@ THE HELP / INFO WINDOW has one collapsible heading per function (all closed when
 Close all buttons. It is plain HTML <details> elements in funnel/web/page.html.
 
 THE ZOOM CONTROL [-][fit][100%][+] sits after the Ribbon width menu. It scales the chart (a CSS transform); fit sets
-the zoom so the whole width is visible, and the percentage button goes back to 100%. The "N more in HubSpot excluded
-from this graph | Created by ..." line shares the title line, right-aligned, to save vertical space.
+the zoom so the whole width is visible, and the percentage button goes back to 100%. The "N excluded | By ..." line shares the title line, right-aligned, to save vertical space.
 
 THE SHOW/HIDE MENU opens with Hide downward movement ticked. Hide Other, Hide Pre-LeadCoverage (by the stage's
 position, so a renamed PRE_BUCKET_NAME still works) and Hide excluded companies (ticked by default) change which
@@ -355,11 +363,11 @@ THE DARK MODE BUTTON (last on the toolbar) switches the page and the chart betwe
 then reads "Light mode". The choice is kept in the browser (localStorage, key "funnelTheme"); with no saved choice the
 page opens light. All page colors are CSS variables at the top of funnel.css (:root for light, html.dark for dark), so
 the palette is changed in one place; the chart's dark colors are DARK_LOOK in funnel.js. In the dark look the grey
-ribbons are drawn lighter and the colored ones more solid. A picture saved with the camera is ALWAYS drawn in the
+ribbons are drawn lighter and the colored ones more solid. A picture saved with Export > Image is ALWAYS drawn in the
 light look. The buttons and menus are soft blue, Clear is rose, and a menu with something switched on is solid blue.
 The password screen (lock.html) is not themed.
 
-THE EXCLUDED NOTE under the title ("1,057 more in HubSpot excluded from this graph") is a link. It opens the same
+THE EXCLUDED NOTE under the title ("1,057 excluded") is a link. It opens the same
 window as a stage box for the companies that are not on the chart, with the filter, the sort buttons and the
 "Show only" boxes (all ticked), and shows the reason each one is left out. Clicking a name shows its details and
 the reason; there is no journey line because it has none.
@@ -388,12 +396,12 @@ the chart and stay at the top of the chart box while you scroll up and down (the
 chart). The counts under them (+new, carried-over, total) scroll away as usual. The last month is the month so
 far; it is not marked "(to date)".
 
-THE CAMERA BUTTON
+THE IMAGE EXPORT (the old camera button)
 -----------------
-Once a company is selected a small camera button appears beside the search box (the light/dark button is next to it). It saves ONE PNG picture of
+The Export menu's Image choice (works with or without a selected company) saves ONE PNG picture of
 the page: the heading, one line with the note and the credit line, the selected company's panel
 (logos, details, path and the extra detail lines) and the chart with the pink highlight. The credit line in the
-picture reads "Created by <PICTURE_CREATED_BY> on <date and time>" (the page keeps the person's
+picture reads "By <PICTURE_CREATED_BY> on <date and time>" (the page keeps the person's
 name). The picture is about as many pixels wide as the chart is on the screen (PICTURE_SCALE = 1;
 use 2 for a sharper but 4 times bigger file). The search box and buttons
 are not part of the picture. In Chrome and Edge a "Save as" window opens so you choose the
@@ -404,8 +412,8 @@ FIREFOX PRIVACY NOTE: Firefox's fingerprinting protection ("resist fingerprintin
 some privacy add-ons) scrambles any picture made through a canvas into a square of NOISE. The page
 tests for this before saving. If the protection is on, it saves an SVG picture instead of a PNG
 (a vector drawing built from text and the chart's own drawing, no logo; open it in any browser).
-To get a PNG anyway: when Firefox asks about "canvas data" choose Allow and click the camera
-again, switch the protection off for this page, or use Chrome or Edge.
+To get a PNG anyway: when Firefox asks about "canvas data" choose Allow and use Export > Image
+again (press Export), switch the protection off for this page, or use Chrome or Edge.
 
 SECURITY NOTES
 --------------
@@ -426,7 +434,7 @@ SECURITY NOTES
     not a lock: they can be removed in seconds and many AI assistants treat text inside pasted
     code as data. No invisible characters are used (security tools treat those as an attack).
   * The PNG (if you enable it) is NOT protected. Do not share it by accident. The same goes for
-    pictures saved with the camera button: they contain the selected company's details.
+    pictures saved with Export > Image: they contain the selected company's details.
   * Logos are fetched from the servers named in the "Logo URL" column (mostly HubSpot) when a
     company is selected, so those servers can see the viewer's IP address. The address of the
     page itself is not sent (the images are loaded with no-referrer).
@@ -456,12 +464,12 @@ TROUBLESHOOTING
   "Agency logo: could not download it" when the script runs
         -> no internet at that moment, or the address is blocked. The page then loads the logo from
            the web, and it is left out of saved pictures. Run the script again when online.
-  The camera button saves a picture without the logo
-        -> normal for logos on HubSpot's servers (see THE CAMERA BUTTON). The logo is still shown on the page.
-  The camera button saved an .svg file instead of a .png
+  Export > Image saves a picture without the logo
+        -> normal for logos on HubSpot's servers (see THE IMAGE EXPORT). The logo is still shown on the page.
+  Export > Image saved an .svg file instead of a .png
         -> your browser blocks reading canvas pixels (see FIREFOX PRIVACY NOTE). The SVG is a normal
            picture: open it in a browser. Allow canvas data for the page (or use Chrome/Edge) for a PNG.
-  The camera button does not offer a "Save as" window
+  Export > Image does not offer a "Save as" window
         -> only Chrome and Edge can. Other browsers download the picture (check their download setting).
   After the password the page says "The page files could not be loaded"
         -> the assets folder is not next to index.html on the web host. Upload the whole folder.
@@ -529,7 +537,7 @@ pre-sales pipeline is drawn below the sales pipeline. If the order is wrong for 
 and DEAL_STAGE_ORDER in funnel/settings.py. The chart shows every pipeline, each on its own shaded background, and
 each pipeline can be collapsed.
 
-The deal pipeline starts closed: one "Deal Pipeline" box per month between Opportunity and Customer, and the ribbons of companies with deals run through it. The "Open deal pipeline" button in the toolbar (beside Show/Hide) opens it, and the same button then reads "Close deal pipeline". Open, every deal pipeline is one summary box per month (all pipelines start collapsed); click a pipeline name or its Show/Hide item to open it into its stages. Ribbons run through the boxes in every state. A deal that moved between pipelines (for example pre-sales to sales) gets a ribbon between them, using the stage dates HubSpot keeps for the earlier pipeline. Selecting a company that has deals opens only the pipelines it passed through, a company without deals closes the deal pipeline, and Clear closes it again. The camera button works with or without a selected company. Opportunity and Customer come only from the lifecycle stage:
+The deal pipeline starts closed: one "Deal Pipeline" box per month between Opportunity and Customer, and the ribbons of companies with deals run through it. The "Open deal pipeline" button in the toolbar (beside Show/Hide) opens it, and the same button then reads "Close deal pipeline". Open, every deal pipeline is one summary box per month (all pipelines start collapsed); click a pipeline name or its Show/Hide item to open it into its stages. Ribbons run through the boxes in every state. A deal that moved between pipelines (for example pre-sales to sales) gets a ribbon between them, using the stage dates HubSpot keeps for the earlier pipeline. Selecting a company that has deals opens only the pipelines it passed through, a company without deals closes the deal pipeline, and Clear closes it again. Export > Image works with or without a selected company. Opportunity and Customer come only from the lifecycle stage:
 a deal never makes a company an Opportunity and a closed-won deal never makes it a Customer. "Deals without connected companies" in Show/Hide (off at first)
 draws the temporary companies made from deals that match no company. The first deal is the pink line, other
 deals are teal. The Help section in the page ("Deal Pipeline") has the full list of rules and menu items.
