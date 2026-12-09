@@ -175,7 +175,8 @@ def step1_load_and_check_export(ctx: Context) -> None:
     no_column = [display[n] for n in LV if n not in STAGE_COL]
     if no_column:
         print(f"      WARNING: no 'Date entered' column in the export for: {no_column}")
-        print("               Without those a company can only be drawn in the stage it is in now.")
+        print("               Without those a company can only be drawn in the stage it is in now (from its")
+        print('               "Date entered current stage"); companies that passed through the stage are not shown there.')
         print('               Add the "Date entered <stage> (Lifecycle Stage Pipeline)" properties to the')
         print("               HubSpot export for the full journey of each company.")
     # stage_dates[stage name] = a Python list with one date (or NaT = "no date") per CSV row.
@@ -185,6 +186,29 @@ def step1_load_and_check_export(ctx: Context) -> None:
         name: pd.to_datetime(df[STAGE_COL[name]], errors="coerce").tolist()
         for name in LV if name in STAGE_COL
     }
+    # A stage with no "Date entered <stage>" column still gets dates for the companies that are IN it now: the export's
+    # "Date entered current stage" is exactly the day they entered it. (Companies that passed through the stage earlier
+    # cannot be known without the column, so only the companies in the stage now are drawn there.)
+    if "Date entered current stage" in df.columns:
+        _cur_date = pd.to_datetime(df["Date entered current stage"], errors="coerce").tolist()
+        _created = pd.to_datetime(df["Create Date"], errors="coerce").tolist()
+        _cur_name = stage_text_norm.tolist()
+        for _name in LV:
+            if _name in stage_dates or LV[_name] == OTHER_LEVEL:
+                continue
+            _dates, _n, _fallback = [], 0, 0
+            for _i, _stage in enumerate(_cur_name):
+                if _stage != _name:
+                    _dates.append(pd.NaT)
+                    continue
+                _d = _cur_date[_i]
+                if pd.isna(_d):                               # no date for the current stage: the company's Create Date
+                    _d, _fallback = _created[_i], _fallback + 1
+                _dates.append(_d)
+                _n += 1
+            stage_dates[_name] = _dates
+            print(f'      Note: "{display[_name]}" has no Date entered column, so its {_n:,} companies use "Date entered current stage"'
+                  + (f" ({_fallback:,} without one use the Create Date)" if _fallback else "") + ".")
     # Same stages, but mapped to their level: {"lead": 2, "marketing qualified lead": 3, ...}
     # Only stages that really have a date column are included.
     STAGE_LEVEL = {name: LV[name] for name in stage_dates}
