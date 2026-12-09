@@ -455,7 +455,7 @@ window.__fs = function (DATA) {
   });
 
   // --- "Random success" button ------------------------------------------------------
-  // succ = row numbers flagged by Python as success stories (field 10 of each row = 1; see is_success_journey).
+  // succ = row numbers flagged by Python as success stories (field 10 of each row = 1; see is_success_company).
   var succ = [];
   for (var s2 = 0; s2 < rows.length; s2++) { if (rows[s2][10] === 1) succ.push(s2); }
   var succBtn = document.getElementById("success");
@@ -464,6 +464,19 @@ window.__fs = function (DATA) {
   succBtn.addEventListener("click", function () {
     if (!succ.length) return;
     var i = succ[Math.floor(Math.random() * succ.length)];
+    q.value = rows[i][0] || rows[i][1];
+    matches = search(q.value).all;
+    choose(i);
+  });
+
+  // --- "Random qualified lead" button (same idea: field 17 of each row = 1; see is_qualified_lead_company) ---
+  var qual = [];
+  for (var s3 = 0; s3 < rows.length; s3++) { if (rows[s3][17] === 1) qual.push(s3); }
+  var qualBtn = document.getElementById("qualified");
+  if (!qual.length) { qualBtn.disabled = true; qualBtn.title = "No companies match yet"; }
+  qualBtn.addEventListener("click", function () {
+    if (!qual.length) return;
+    var i = qual[Math.floor(Math.random() * qual.length)];
     q.value = rows[i][0] || rows[i][1];
     matches = search(q.value).all;
     choose(i);
@@ -490,7 +503,9 @@ window.__fs = function (DATA) {
 
   // Sorting. sortBy: "name" (alphabetical), "created" (create date) or "entered" (date entered the
   // stage). sortAsc: true = ascending, false = descending. The choice is kept while the page stays open.
-  var sortBy = "name", sortAsc = true;
+  // It starts as Entered Stage, newest first. The Pre box and ribbon lists have no entry date, so for those the
+  // list is shown A to Z (sortKey / sortUp below) without losing this choice for the next stage popup.
+  var sortBy = "entered", sortAsc = false;
   var sortBtns = { name: document.getElementById("sname"), created: document.getElementById("screated"),
                    entered: document.getElementById("sentered") };
   var sortAscBtn = document.getElementById("sasc"), sortDscBtn = document.getElementById("sdsc");
@@ -503,10 +518,11 @@ window.__fs = function (DATA) {
   // popWindow = [first day it may have entered, last day it may have left] (days since 1970-01-01).
   var popLeft = {}, popWindow = null;
 
-  // "Show only" check boxes: one per stage a company can be IN NOW (its level is row field 15; -1 = a stage in
-  // no bucket, shown as "Other"). nowOn[level] says whether that box is ticked; a company is listed only when
-  // the box for its current stage is ticked. All boxes start ticked.
-  var NOW_ORDER = [4, 5, 3, 2, 1, 0, -1], nowOn = {}, nowBoxes = {};
+  // "Show only" check boxes: one per stage a company can be IN NOW (its level is row field 15; the lowest box is
+  // "Other"). nowOn[level] says whether that box is ticked; a company is listed only when the box for its current
+  // stage is ticked. The order of the boxes and the level of the Other box come from the data (DATA.nowOrder and
+  // DATA.otherLevel), so the page code does not depend on how many stages an account has.
+  var NOW_ORDER = DATA.nowOrder, nowOn = {}, nowBoxes = {};
   NOW_ORDER.forEach(function (lv) {
     var lab = el("label", "nowbox"), box = document.createElement("input");
     box.type = "checkbox";
@@ -514,7 +530,7 @@ window.__fs = function (DATA) {
     nowOn[lv] = true;
     box.addEventListener("change", function () { nowOn[lv] = box.checked; renderModal(); });
     lab.appendChild(box);
-    lab.appendChild(document.createTextNode(" Now " + (lv >= 0 ? STAGE[lv] : "Other")));
+    lab.appendChild(document.createTextNode(" Now " + STAGE[lv]));
     document.getElementById("mchecks").appendChild(lab);
     nowBoxes[lv] = box;
   });
@@ -525,6 +541,19 @@ window.__fs = function (DATA) {
    */
   function setNowAll(on) {
     NOW_ORDER.forEach(function (lv) { nowOn[lv] = on; nowBoxes[lv].checked = on; });
+  }
+
+  /** The boxes every new popup starts with: all ticked except "Now Other" (companies in the Other box). */
+  function setNowDefault() {
+    setNowAll(true);
+    nowOn[DATA.otherLevel] = false;
+    nowBoxes[DATA.otherLevel].checked = false;
+  }
+
+  /** Tick "Now Other" as well: used when a popup is about the Other box itself, so its list is not empty. */
+  function showOtherToo() {
+    nowOn[DATA.otherLevel] = true;
+    nowBoxes[DATA.otherLevel].checked = true;
   }
 
   /**
@@ -554,18 +583,25 @@ window.__fs = function (DATA) {
    * @return {number} Negative, zero or positive, as for Array.sort.
    */
   function compareRows(a, b) {
-    var cmp = 0;
-    if (sortBy === "created") {
+    var cmp = 0, key = sortKey(), up = sortUp();
+    if (key === "created") {
       cmp = rows[a][3] < rows[b][3] ? -1 : rows[a][3] > rows[b][3] ? 1 : 0;      // YYYY-MM-DD text sorts correctly
-    } else if (sortBy === "entered") {
+    } else if (key === "entered") {
       cmp = (popDay[a] || 0) - (popDay[b] || 0);
     } else {
       cmp = lower[a][0] < lower[b][0] ? -1 : lower[a][0] > lower[b][0] ? 1 : 0;   // alphabetical (lexicographic)
     }
-    if (cmp !== 0) return sortAsc ? cmp : -cmp;
+    if (cmp !== 0) return up ? cmp : -cmp;
     if (lower[a][0] !== lower[b][0]) return lower[a][0] < lower[b][0] ? -1 : 1;
     return a - b;
   }
+
+  /** What the open popup is really sorted by: "Entered Stage" does not exist for the Pre box or a ribbon list, so A to Z is used there. */
+  function sortKey() { return sortBy === "entered" && !popIsStage ? "name" : sortBy; }
+  /** The direction the open popup is really sorted in (A to Z for those lists). */
+  function sortUp() { return sortBy === "entered" && !popIsStage ? true : sortAsc; }
+  /** A click on a sort button in such a list starts from what is shown (A to Z), so the buttons behave as they look. */
+  function commitSort() { if (sortBy === "entered" && !popIsStage) { sortBy = "name"; sortAsc = true; } }
 
   /** Sort both groups of the open popup with the current choice (they may be the same list for the Pre box). */
   function sortLists() {
@@ -577,10 +613,10 @@ window.__fs = function (DATA) {
   /** Show which sort buttons are active. */
   function showSortButtons() {
     Object.keys(sortBtns).forEach(function (key) {
-      sortBtns[key].className = "sbtn" + (sortBy === key ? " on" : "");
+      sortBtns[key].className = "sbtn" + (sortKey() === key ? " on" : "");
     });
-    sortAscBtn.className = "sbtn" + (sortAsc ? " on" : "");
-    sortDscBtn.className = "sbtn" + (sortAsc ? "" : " on");
+    sortAscBtn.className = "sbtn" + (sortUp() ? " on" : "");
+    sortDscBtn.className = "sbtn" + (sortUp() ? "" : " on");
   }
 
   /** Apply a changed sort choice: sort, update the buttons and redraw the list (the filter text stays). */
@@ -673,7 +709,7 @@ window.__fs = function (DATA) {
     popNew = {};
     popLeft = {};
     popWindow = null;
-    setNowAll(true);                                       // every new popup starts with all "Show only" boxes ticked
+    setNowDefault();                                       // every new popup starts with the "Show only" defaults
     if (nodeIdx === DATA.pre) {
       // the Pre box: every charted company flagged as belonging to the Pre bucket
       title = DATA.preName;
@@ -684,12 +720,12 @@ window.__fs = function (DATA) {
       // The Pre bucket is not a stage, so there is no "date entered stage" to sort by.
       popIsStage = false;
       sortBtns.entered.disabled = true;
-      if (sortBy === "entered") sortBy = "name";
     } else {
       // kl = [month column, stage level] for this box.
       var kl = idxKey[nodeIdx];
       // Not a real box (for example one of the invisible helper boxes): do nothing.
       if (!kl) return;
+      if (kl[1] === DATA.otherLevel) showOtherToo();       // the Other box lists companies that are in Other, so show them
       title = STAGE[kl[1]] + " at the end of " + MONTHS[kl[0]];
       var want = String(kl[1]);
       // companies whose month-end stage string has this stage at this month
@@ -751,14 +787,58 @@ window.__fs = function (DATA) {
     mfilter.focus();
   }
 
+  /**
+   * Open the popup for a clicked ribbon: list the companies that made that move between two neighbouring
+   * month ends (or that started in the Pre box and were in that stage at the end of the first month).
+   * The popup has one group only, so the three-way switch is hidden.
+   * @param {number} linkIdx Plotly's number of the clicked ribbon.
+   */
+  function openLink(linkIdx) {
+    var lk = DATA.links && DATA.links[linkIdx];
+    if (!lk) return;                                       // a helper ribbon: do nothing
+    var fromPre = lk[0] === DATA.pre, a = null, b = idxKey[lk[1]];
+    if (!fromPre) a = idxKey[lk[0]];
+    if (!b || (!fromPre && !a)) return;
+    membersNow = []; membersEver = []; membersShort = [];
+    popDay = {}; popNew = {}; popLeft = {}; popWindow = null;
+    setNowDefault();
+    if (b[1] === DATA.otherLevel || (a && a[1] === DATA.otherLevel)) showOtherToo();   // a move into or out of Other
+    for (var i = 0; i < rows.length; i++) {
+      var s = rows[i][4];
+      if (!s) continue;
+      if (fromPre) {
+        if (rows[i][7] && !rows[i][6] && s.charAt(0) === String(b[1])) membersNow.push(i);
+      } else if (s.charAt(a[0]) === String(a[1]) && s.charAt(b[0]) === String(b[1])) {
+        membersNow.push(i);
+      }
+    }
+    membersEver = membersNow;
+    var kind = fromPre ? "from " + DATA.preName : a[1] === b[1] ? "stayed" : b[1] > a[1] ? "moved up" : "moved down";
+    mtitle.textContent = fromPre
+      ? DATA.preName + " to " + STAGE[b[1]] + " at the end of " + MONTHS[b[0]]
+      : STAGE[a[1]] + " at the end of " + MONTHS[a[0]] + " to " + STAGE[b[1]] + " at the end of " +
+        MONTHS[b[0]] + " (" + kind + ")";
+    document.getElementById("mmode").style.display = "none";
+    popIsStage = false;
+    sortBtns.entered.disabled = true;
+    sortLists();
+    showSortButtons();
+    popMode = "now";
+    members = membersNow;
+    mfilter.value = "";
+    renderModal();
+    mbg.style.display = "block";
+    mfilter.focus();
+  }
+
   // Popup events: typing filters the list; the X, a click outside, or Escape closes it.
   mfilter.addEventListener("input", renderModal);
   // Sort buttons: choose what to sort by, and ascending or descending.
   Object.keys(sortBtns).forEach(function (key) {
-    sortBtns[key].addEventListener("click", function () { sortBy = key; resort(); });
+    sortBtns[key].addEventListener("click", function () { commitSort(); sortBy = key; resort(); });
   });
-  sortAscBtn.addEventListener("click", function () { sortAsc = true; resort(); });
-  sortDscBtn.addEventListener("click", function () { sortAsc = false; resort(); });
+  sortAscBtn.addEventListener("click", function () { commitSort(); sortAsc = true; resort(); });
+  sortDscBtn.addEventListener("click", function () { commitSort(); sortAsc = false; resort(); });
   mnow.addEventListener("click", function () { setMode("now"); });
   mever.addEventListener("click", function () { setMode("ever"); });
   mshort.addEventListener("click", function () { setMode("short"); });
@@ -767,6 +847,72 @@ window.__fs = function (DATA) {
   document.getElementById("mclose").addEventListener("click", function () { mbg.style.display = "none"; });
   mbg.addEventListener("mousedown", function (ev) { if (ev.target === mbg) mbg.style.display = "none"; });
   document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") mbg.style.display = "none"; });
+
+  // ---- the "Copy funnel" button: copy every month's funnel numbers as plain text ----
+  // For each month (newest first) one line per stage, in funnel order:  "MQL: 109 (+3)".
+  // The number is how many companies have EVER been in the stage up to and including that month (the bracketed
+  // number on the chart boxes); the bracket shows how many were added since the month before, "~" when none.
+  // The first month has no month before it, so it shows the number only.
+  // COPY_NAMES come from the data, one per stage from the bottom up: the account's own name for its first stage
+  // (Subscriber, Prospect, Target ...), then Lead, MQL, SQL, Opp, Customer. "" = not part of the copied funnel (Other).
+  var COPY_NAMES = DATA.copyNames || STAGE;
+  var copyBtn = document.getElementById("copyfunnel");
+
+  /**
+   * Build the text that the Copy funnel button copies.
+   * @return {string} One block per month, separated by a blank line.
+   */
+  function funnelText() {
+    var K = MONTHS.length, S = STAGE.length, ever = [], s, k;
+    for (s = 0; s < S; s++) { ever.push([]); for (k = 0; k < K; k++) ever[s].push(0); }
+    // count each company in the month it FIRST reached each stage (row field 11), then add the months up
+    rows.forEach(function (r) {
+      var first = r[11];
+      if (!first || !first.length) return;
+      for (var st = 0; st < S; st++) if (first[st] >= 0 && first[st] < K) ever[st][first[st]]++;
+    });
+    for (s = 0; s < S; s++) for (k = 1; k < K; k++) ever[s][k] += ever[s][k - 1];
+    var blocks = [];
+    for (k = K - 1; k >= 0; k--) {                         // newest month first
+      var lines = [MONTHS[k]];
+      for (s = 0; s < S; s++) {
+        if (!COPY_NAMES[s]) continue;                      // the Other box is not part of the copied funnel
+        var n = ever[s][k], line = COPY_NAMES[s] + ": " + n.toLocaleString("en-US");
+        if (k > 0) { var added = n - ever[s][k - 1]; line += " (" + (added ? "+" + added.toLocaleString("en-US") : "~") + ")"; }
+        lines.push(line);
+      }
+      blocks.push(lines.join("\n"));
+    }
+    return blocks.join("\n\n");
+  }
+
+  /**
+   * Copy text with the old textarea trick (for browsers that do not offer the clipboard to this page).
+   * @param {string} text The text.
+   * @return {boolean} True when the browser says it was copied.
+   */
+  function copyOldWay(text) {
+    var box = document.createElement("textarea");
+    box.value = text; box.style.position = "fixed"; box.style.opacity = "0";
+    document.body.appendChild(box); box.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(box);
+    return ok;
+  }
+
+  copyBtn.addEventListener("click", function () {
+    var text = funnelText();
+    var done = function (ok) {
+      copyBtn.textContent = ok ? "Copied!" : "Copy failed";
+      setTimeout(function () { copyBtn.textContent = "Copy funnel"; }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(copyOldWay(text)); });
+    } else {
+      done(copyOldWay(text));
+    }
+  });
 
   // ---- the camera button: save a picture of the page ----
   // The picture is built here in the browser (no extra library): the page heading and notes, the
@@ -1359,11 +1505,12 @@ window.__fs = function (DATA) {
       hideDummies();
       placeMonthRow();
       goStart();                                           // the chart is drawn now: start at the top right
-      // Clicking a box opens the popup (clicks on ribbons are ignored: they have a "source").
+      // Clicking a box opens the popup for that stage; clicking a ribbon (it has a "source") opens it for that move.
       gd.on("plotly_click", function (ev) {
         var p = ev && ev.points && ev.points[0];
-        if (!p || p.source !== undefined || p.pointNumber === undefined) return;   // nodes only
-        openStage(p.pointNumber);
+        if (!p || p.pointNumber === undefined) return;
+        if (p.source !== undefined) openLink(p.pointNumber);
+        else openStage(p.pointNumber);
       });
       // Every time Plotly redraws, hide the helpers again and re-draw the highlight.
       gd.on("plotly_afterplot", function () { hideDummies(); placeMonthRow(); setTimeout(draw, 50); });
