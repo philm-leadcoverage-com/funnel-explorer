@@ -3028,6 +3028,8 @@ window.__fs = function (DATA) {
   function switchVersion(change, keepHid, extra) {
     var v = { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded, dealsOpen: VAR.dealsOpen || 0, orphans: VAR.orphans || 0 };
     for (var f in change) v[f] = change[f];
+    if ("orphans" in change && v.orphans) v.dealsOpen = 1;     // deal-only companies live in the deal stages: the deal flow opens
+    else if (!v.dealsOpen) v.orphans = 0;                      // ... and a closed deal flow has none
     if (v.only) v.hideOther = 0;                       // successes, qualified leads and companies with deals are never picked from Other
     var mkKey = function () { return versionKey(v); };
     var key = mkKey(), has = function (k) { return typeof window.__funnelHas !== "function" || window.__funnelHas(k); };
@@ -3107,9 +3109,9 @@ window.__fs = function (DATA) {
                       run: function () { switchVersion({ only: VAR.only === o[0] ? "" : o[0] }); } });
         });
         if (DEALS.orphans) {
-          list.push({ text: "Deals without connected companies", checked: !!VAR.orphans,
-                      title: VAR.orphans ? "On: the " + DEALS.orphans.toLocaleString("en-US") + " deals that match no company are in the chart, each with a temporary company named after the deal. Every number changes."
-                                         : "Off: deals that are not connected to a company stay out of the chart. Turn on to draw them (" + DEALS.orphans.toLocaleString("en-US") + " temporary companies). Every number changes.",
+          list.push({ text: "Show deal-only companies", checked: !!VAR.orphans,
+                      title: VAR.orphans ? "On: deals that are not connected to any company are drawn as their own companies (" + DEALS.orphans.toLocaleString("en-US") + "), only in the deal stages. They are never Opportunity or Customer. Click to hide them."
+                                         : "Off: deals that are not connected to any company stay out of the chart. Click to show them (" + DEALS.orphans.toLocaleString("en-US") + " deal-only companies) in the deal stages, never as Opportunity or Customer. This opens the deal flow.",
                       run: function () { switchVersion({ orphans: VAR.orphans ? 0 : 1 }); } });
         }
         list.push({ sep: true });

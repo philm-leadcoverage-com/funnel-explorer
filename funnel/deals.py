@@ -309,8 +309,9 @@ def add_temp_companies(deals: Deals, df: pd.DataFrame, opp_col: str | None, cust
     """Give every unmatched deal a TEMPORARY company (a new row at the end of the companies table).
 
     A temporary company is named after the deal's "Company name" (deals with the same name share one company) or, without it,
-    after the deal's own name (one company per deal). It is created when its first deal was created, enters Opportunity
-    then, and enters Customer when one of its deals closed won. Its "Temporary company" column says so on the page.
+    after the deal's own name (one company per deal). It is created when its first deal was created, has a lifecycle
+    stage of "Other" only to keep the table valid: the chart takes it out of every lifecycle box (no Opportunity, no Customer)
+    and draws it in the deal stages of the open deal flow. Its "Temporary company" column says so on the page.
 
     Args:
         deals: The matched deals (``company_row`` is updated for every deal that gets a temporary company).
@@ -342,17 +343,10 @@ def add_temp_companies(deals: Deals, df: pd.DataFrame, opp_col: str | None, cust
         rec["Record ID"] = f"deal-{d['Record ID'].iat[first]}"
         rec["Company name"] = name
         rec["Create Date"] = deals.created[first].strftime("%Y-%m-%d %H:%M")
-        rec["Lifecycle Stage"] = "Opportunity"
-        if opp_col:
-            rec[opp_col] = rec["Create Date"]
-        won = [deals.won[i] for i in members if deals.won[i] is not None]
-        if won:
-            rec["Lifecycle Stage"] = "Customer"
-            if cust_col:
-                rec[cust_col] = min(won).strftime("%Y-%m-%d %H:%M")
+        rec["Lifecycle Stage"] = "Other"                   # never Opportunity or Customer: a deal-only company shows in the deal stages only
         rec["Temporary company"] = "Yes (made from the deal " + d["Deal Name"].iat[first].strip() + ")"
         if "Date entered current stage" in rec:
-            rec["Date entered current stage"] = rec[cust_col] if won and cust_col else rec["Create Date"]
+            rec["Date entered current stage"] = rec["Create Date"]
         new_rows.append(rec)
         for i in members:
             deals.company_row[i] = base + g

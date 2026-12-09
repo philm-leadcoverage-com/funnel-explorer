@@ -142,7 +142,7 @@ def build_variants(ctx: Context) -> dict:
         if ctx.deals.summary.get("temporary"):
             combos += [{"orphans": 1, **({"only": m} if m else {})} for m in ("", "deals", "won")]
         combos = [{**c, "deals_open": d} for d in (0, 1) for c in combos
-                  if d == 0 or not (c.get("hide_pre") or c.get("show_excluded"))]
+                  if (d == 0 and not c.get("orphans")) or (d == 1 and not (c.get("hide_pre") or c.get("show_excluded")))]
     if os.environ.get("FUNNEL_FAST"):                      # developer shortcut: only the default version (and its open twin)
         combos = [c for c in combos if not c.get("only") and not any(v for k, v in c.items() if k != "deals_open")]
     out = {}

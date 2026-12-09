@@ -146,14 +146,20 @@ def step2_filter_companies(ctx: Context) -> None:
                 skip_reason[i] = "Hidden by Show/Hide: in Other now"
         keep = [i for i in keep if cur_list[i] != other]
         pre_keep = [i for i in pre_keep if cur_list[i] != other]
-    if ctx.deals is not None and not variant.get("orphans"):  # "Deals without connected companies" is off: leave out the temporary companies
+    if ctx.deals is not None:
+        # Deal-only companies (deals with no connected company) are drawn only in the deal stages of the OPEN deal flow, and
+        # only when "Show deal-only companies" is on. Whatever their Create Date, they are then charted as normal companies.
         temp = _temporary_rows(ctx)
         if temp:
-            for i in keep + pre_keep:
-                if i in temp:
-                    skip_reason[i] = "Hidden by Show/Hide: a deal without a connected company"
+            show_temp = bool(variant.get("orphans") and variant.get("deals_open"))
             keep = [i for i in keep if i not in temp]
             pre_keep = [i for i in pre_keep if i not in temp]
+            for i in sorted(temp):
+                if show_temp:
+                    skip_reason.pop(i, None)
+                    keep.append(i)
+                else:
+                    skip_reason[i] = "Hidden by Show/Hide: a deal-only company (a deal with no connected company)"
     only = variant.get("only")
     if only in ("deals", "won"):                              # Show only companies with deals / with closed-won deals
         has = _companies_with_deals(ctx, won_only=(only == "won"))

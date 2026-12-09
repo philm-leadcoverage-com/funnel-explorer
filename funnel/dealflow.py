@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from .context import Context
+from .journeys import _temporary_rows
 from .settings import OPEN_STRIP_PX
 
 
@@ -83,8 +84,17 @@ def step4b_deal_positions(ctx: Context) -> None:
     for js in by_company.values():
         js.sort(key=lambda j: (deals.created[j], j))
     open_snap = snap.copy()
+    temp = _temporary_rows(ctx)
     for i, js in by_company.items():
         r = row_of[i]
+        if i in temp:                                         # deal-only company: in no lifecycle box, only in its deal stage
+            snap[r, :] = NONE
+            open_snap[r, :] = NONE
+            for k in range(K):
+                here = [j for j in js if pos[j, k] >= 0]
+                if here:
+                    open_snap[r, k] = int(pos[pick_pink(here, pos, k, kinds, order), k])
+            continue
         reached = False
         for k in range(K):
             life = int(snap[r, k])
@@ -158,10 +168,11 @@ def apply_open_chart(ctx: Context) -> None:
     ctx.strip_px = OPEN_STRIP_PX
     # --- the journeys with the stages of the company's pink deal merged in, and every deal's stages for the ever counts ---
     new_paths, extra = [], []
+    temp = _temporary_rows(ctx)
     for r, (c0, times, lvls) in enumerate(ctx.paths):
         i = ctx.all_idx[r]
         js = ctx.company_deals.get(i, [])
-        ev = list(zip(times, lvls))
+        ev = [] if i in temp else list(zip(times, lvls))
         first = {}
         if js:
             here = [j for j in js if pos[j, K - 1] >= 0] or js
@@ -171,7 +182,7 @@ def apply_open_chart(ctx: Context) -> None:
                 for t, lv in deals.timeline[j]:
                     if lv not in first or t < first[lv]:
                         first[lv] = t
-        n_life = len(lvls)
+        n_life = 0 if i in temp else len(lvls)
         tagged = [(t, 0 if p < n_life else 1, p, lv) for p, (t, lv) in enumerate(ev)]
         tagged.sort(key=lambda x: (x[0], x[1], x[2]))
         mt, ml = [], []

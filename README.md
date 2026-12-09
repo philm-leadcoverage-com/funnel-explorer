@@ -558,4 +558,4 @@ If the export has no "Date entered <stage>" column for a stage (for example SQL,
 
 ## Deals and companies
 
-When the deals export has HubSpot's own links ("Associated Company IDs (Primary)" and "Associated Company IDs"), each deal goes to its primary company, then to any other associated company. Deals with no association are not guessed by name, domain or date; they become temporary companies (Show/Hide: "Deals without connected companies"). Export both files with all properties and all associations.
+When the deals export has HubSpot's own links ("Associated Company IDs (Primary)" and "Associated Company IDs"), each deal goes to its primary company, then to any other associated company. Deals with no association are not guessed by name, domain or date; they become deal-only companies (Show/Hide: "Show deal-only companies", off at first). A deal-only company is drawn only in the deal stages of the open deal flow, never as Opportunity or Customer, and turning the option on opens the deal flow. Export both files with all properties and all associations.
