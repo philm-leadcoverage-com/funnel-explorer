@@ -65,6 +65,49 @@ def random_kind(ctx: Context, i: int) -> str:
     return kind
 
 
+def _split_by_start(ctx: Context) -> dict:
+    """The part of step 2 that is the same for every version of the chart: which companies are charted, which go in the
+    Pre bucket and which are left out (and why), decided by the start date alone. One vectorised pass over the stage
+    dates instead of a Python loop over every company and stage."""
+    start, labels, PRE_MIN, SQL_LEVEL = ctx.start, ctx.labels, ctx.PRE_MIN, ctx.SQL_LEVEL
+    n = len(ctx.df)
+    start64 = np.datetime64(pd.Timestamp(start))
+    created = pd.DatetimeIndex(ctx.created_list).to_numpy()
+    old = created < start64                                   # NaT compares False: a company with no Create Date counts as new
+    stage_arrays = {s_: pd.DatetimeIndex(ctx.stage_dates[s_]).to_numpy() for s_ in ctx.STAGE_LEVEL}
+
+    def any_stage(min_level: int, test) -> np.ndarray:
+        hit = np.zeros(n, dtype=bool)
+        for s_, lvl in ctx.STAGE_LEVEL.items():
+            if lvl >= min_level:
+                hit |= test(stage_arrays[s_])                 # NaT compares False in every test, so "never entered" is skipped
+        return hit
+
+    backfill = ctx.BACKFILL
+    if COUNT_BACKFILL_AS_MOVE or backfill is None:
+        real = lambda a: a >= start64                         # noqa: E731
+    else:
+        backfill64 = np.datetime64(pd.Timestamp(backfill))
+        real = lambda a: (a >= start64) & (a != backfill64)   # noqa: E731  (a REAL move after the start, not the backfill stamp)
+    hi_before = any_stage(PRE_MIN, lambda a: a < start64)     # already that high before the chart began
+    hi_after = any_stage(PRE_MIN, real)
+    early_sql = any_stage(SQL_LEVEL, lambda a: a < start64)   # a stage date before the start although the company is newer
+    is_pre = old & hi_after & ~hi_before
+    is_old_out = old & ~is_pre
+    is_sql_out = ~old & early_sql
+    why_before = f"Not in the chart: reached {labels[PRE_MIN]} or above before {start:%b %Y}"
+    why_nomove = f"Not in the chart: created before {start:%b %Y} with no move to {labels[PRE_MIN]} or above after that date"
+    why_sql = f"Not in the chart: reached {labels[SQL_LEVEL]} or above before {start:%b %Y}"
+    skip = {int(i): (why_before if hi_before[i] else why_nomove) for i in np.flatnonzero(is_old_out)}
+    skip.update({int(i): why_sql for i in np.flatnonzero(is_sql_out)})
+    # every row has exactly one fate; the lists stay in row order, as the loop produced them
+    return {
+        "keep": np.flatnonzero(~old & ~early_sql).tolist(), "pre_keep": np.flatnonzero(is_pre).tolist(),
+        "excl_old": np.flatnonzero(is_old_out).tolist(), "excl_sql": np.flatnonzero(is_sql_out).tolist(),
+        "skip_reason": dict(sorted(skip.items())),
+    }
+
+
 def step2_filter_companies(ctx: Context) -> None:
     """STEP 2: FILTER.
 
@@ -80,61 +123,17 @@ def step2_filter_companies(ctx: Context) -> None:
             adds its own results.
     """
     # --- values produced by earlier steps ---
-    cfg = ctx.cfg
-    (
-        BACKFILL, PRE_MIN, SQL_LEVEL, STAGE_LEVEL, cur_list, created_list, df, labels, stage_dates, start,
-    ) = (
-        ctx.BACKFILL, ctx.PRE_MIN, ctx.SQL_LEVEL, ctx.STAGE_LEVEL, ctx.cur_list, ctx.created_list, ctx.df,
-        ctx.labels, ctx.stage_dates, ctx.start,
-    )
+    cfg, labels, start, SQL_LEVEL, PRE_MIN, cur_list = ctx.cfg, ctx.labels, ctx.start, ctx.SQL_LEVEL, ctx.PRE_MIN, ctx.cur_list
 
     print(f"[2/7] Filtering (created before {start:%Y-%m-%d}, or {labels[SQL_LEVEL]}+ before that date) ...")
-    keep = []          # created on/after START
-    pre_keep = []      # the Pre bucket
-    excl_old = []      # excluded: created before START (shown in the Pre bucket when the Excluded switch is off)
-    excl_sql = []      # excluded: created after START but with a stage date before it (shown as normal companies then)
-    skip_reason = {}   # row index -> why a company is not in the chart
-    n_old = n_sql_early = 0                                   # counters for the printed summary
-    for i in range(len(df)):                                  # i = row number in the CSV
-        c0 = pd.Timestamp(created_list[i])                    # this company's Create Date
-        if c0 < start:
-            # --- an OLD company: does it belong in the Pre bucket? ---------------------
-            hi_before = hi_after = False    # reached the minimum stage BEFORE / AFTER the start?
-            for s_, lvl in STAGE_LEVEL.items():
-                if lvl < PRE_MIN:
-                    continue                                  # a lower stage cannot qualify
-                v = stage_dates[s_][i]
-                if pd.isna(v):
-                    continue                                  # the company never entered this stage
-                t = pd.Timestamp(v)
-                if t < start:
-                    hi_before = True                          # already that high before the chart began
-                elif COUNT_BACKFILL_AS_MOVE or BACKFILL is None or t != BACKFILL:
-                    hi_after = True                           # a REAL move after START (not the backfill stamp)
-            if hi_after and not hi_before:
-                pre_keep.append(i)                            # qualifies for the Pre bucket
-            else:
-                n_old += 1
-                excl_old.append(i)
-                skip_reason[i] = (f"Not in the chart: reached {labels[PRE_MIN]} or above before {start:%b %Y}"
-                                  if hi_before else
-                                  f"Not in the chart: created before {start:%b %Y} with no move to "
-                                  f"{labels[PRE_MIN]} or above after that date")
-            continue                                          # old companies never go in "keep"
-        # --- a company created on/after START ------------------------------------------
-        # Safety filter: a company that reached SQL or above BEFORE the start date (possible
-        # only when a stage date is earlier than its Create Date) is left out.
-        # True when any stage at SQL level or above has a date before the start date.
-        early_sql = any(
-            lvl >= SQL_LEVEL and not pd.isna(stage_dates[s_][i]) and pd.Timestamp(stage_dates[s_][i]) < start
-            for s_, lvl in STAGE_LEVEL.items()
-        )
-        if early_sql:
-            n_sql_early += 1
-            excl_sql.append(i)
-            skip_reason[i] = f"Not in the chart: reached {labels[SQL_LEVEL]} or above before {start:%b %Y}"
-            continue
-        keep.append(i)
+    base = ctx.filter_cache.get("base") if ctx.filter_cache is not None else None
+    if base is None:                                          # the split does not depend on the Show/Hide choices: do it once
+        base = _split_by_start(ctx)
+        if ctx.filter_cache is not None:
+            ctx.filter_cache["base"] = base
+    keep, pre_keep, excl_old, excl_sql = list(base["keep"]), list(base["pre_keep"]), base["excl_old"], base["excl_sql"]
+    n_old, n_sql_early = len(excl_old), len(excl_sql)
+    skip_reason = dict(base["skip_reason"])                   # row index -> why a company is not in the chart
     # Two summary lines: how the companies created before the start were handled, and what was removed after it.
     print(f"      Created before start: {n_old + len(pre_keep):,}, of which "
           f"{len(pre_keep):,} moved to {labels[PRE_MIN]}+ only after start ({cfg.pre_name}) and "
@@ -215,11 +214,12 @@ def step2_filter_companies(ctx: Context) -> None:
 
 def _temporary_rows(ctx: Context) -> set:
     """CSV rows of the temporary companies (made from deals that match no company, see ``add_temp_companies``)."""
-    df = ctx.df
-    if "Temporary company" not in df.columns:
-        return set()
-    col = df["Temporary company"]
-    return {int(i) for i, v in enumerate(col.tolist()) if isinstance(v, str) and v.strip()}
+    cache = ctx.filter_cache if ctx.filter_cache is not None else {}
+    if "temp" not in cache:                                   # the same for every version of the chart
+        df = ctx.df
+        col = df["Temporary company"].tolist() if "Temporary company" in df.columns else []
+        cache["temp"] = {int(i) for i, v in enumerate(col) if isinstance(v, str) and v.strip()}
+    return cache["temp"]
 
 
 def _companies_with_deals(ctx: Context, won_only: bool = False) -> set:
@@ -265,7 +265,11 @@ def step3_build_stage_paths(ctx: Context) -> None:
 
     print("[3/7] Building stage journeys ...")
     paths = []                                                # one tuple per charted company (same order as all_idx)
+    cache = ctx.path_cache if ctx.path_cache is not None else {}   # a company's journey is the same in every version
     for i in all_idx:
+        if i in cache:
+            paths.append(cache[i])
+            continue
         c0 = pd.Timestamp(created_list[i])
         cur_i = cur_list[i]                                   # level of the CURRENT stage
         events = []                                           # list of (moment, level)
@@ -303,7 +307,8 @@ def step3_build_stage_paths(ctx: Context) -> None:
             path = [(c0, first_l)] + pts[1:]                  # first stage date is later than creation: start there
         # Store: creation date, list of moments, list of levels. (Two parallel lists make the
         # binary search in step 4 simple.)
-        paths.append((c0, [p[0] for p in path], [p[1] for p in path]))
+        cache[i] = journey = (c0, [p[0] for p in path], [p[1] for p in path])
+        paths.append(journey)
     print(f"      {len(paths):,} journeys built")
     # pre_mask[r] is True when charted company number r belongs to the Pre bucket. It works
     # because all_idx = keep + pre_keep (normal companies first, Pre companies last).
