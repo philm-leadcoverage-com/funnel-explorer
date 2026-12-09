@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from functools import cache
 
 import numpy as np
 import pandas as pd
@@ -33,6 +34,7 @@ ASSOCIATION_ID_COLUMNS = ("associated company ids", "associated company id")
 ASSOCIATION_NAME_COLUMNS = ("associated company", "associated company name", "primary associated company")
 
 
+@cache
 def norm(text: object) -> str:
     """A name for comparing: lower case, one space between words, nothing else."""
     return re.sub(r"\s+", " ", str(text or "").strip().lower())
@@ -135,6 +137,19 @@ def load_deals(path: str, companies: pd.DataFrame, today: pd.Timestamp) -> Deals
         t = pd.to_datetime(value, errors="coerce")
         return None if pd.isna(t) else pd.Timestamp(t)
 
+    def when_column(col: str) -> list:
+        """Every cell of a column as a Timestamp or None. One vectorised parse; a cell the bulk parse rejects (mixed
+        formats) is retried on its own, so the result is the same as parsing cell by cell."""
+        values = d[col].tolist()
+        if not any(values):
+            return [None] * n
+        try:
+            parsed = pd.to_datetime(d[col], errors="coerce")
+            out = [None if pd.isna(t) else t for t in parsed]
+        except (ValueError, TypeError):
+            return [when(v) for v in values]
+        return [t if (t is not None or not v) else when(v) for t, v in zip(out, values, strict=True)]
+
     # --- stage columns: (pipeline, stage) -> column --------------------------------------------------------------------
     stage_col = {}
     for col in d.columns:
@@ -145,41 +160,45 @@ def load_deals(path: str, companies: pd.DataFrame, today: pd.Timestamp) -> Deals
                 stage_col[parts] = col
     # current stage text is "Closed Won (The End)" -> the stage name without the pipeline; some exports write it with a
     # trailing emoji, so stages are compared without surrounding spaces only
-    created = [when(v) for v in d["Create Date"]]
+    created = when_column("Create Date")
     won_flag = d["Is Closed Won"].str.lower().eq("true") if "Is Closed Won" in d else pd.Series([False] * n)
     lost_flag = d["Is closed lost"].str.lower().eq("true") if "Is closed lost" in d else pd.Series([False] * n)
 
     # --- the history of every deal: stage -> first entered ----------------------------------------------------------
     hist: list[dict] = []
+    pipe_of = d["Pipeline"].tolist()
+    stage_now = d["Deal Stage"].tolist()
+    col_times = {key: when_column(col) for key, col in stage_col.items()}
+    cur_dates = when_column("Date entered current stage") if "Date entered current stage" in d else [None] * n
+    first_match: dict = {}                                     # (pipeline, normalised stage) -> the stage column's own name
+    for (p, s) in stage_col:
+        first_match.setdefault((p, norm(s)), s)
     for i in range(n):
-        pipe = d["Pipeline"].iat[i]
-        times = {}
+        pipe = pipe_of[i]
         # Every stage the deal has a date for, in ANY pipeline: a deal that moved from one pipeline to another (for example
         # from a pre-sales to a sales pipeline) keeps the dates of its earlier pipeline, so its journey crosses pipelines.
-        for (p, stage), col in stage_col.items():
-            t = when(d[col].iat[i])
-            if t is not None:
-                times[(p, stage)] = t
-        cur = d["Deal Stage"].iat[i]
-        cur_date = when(d["Date entered current stage"].iat[i]) if "Date entered current stage" in d else None
+        times = {key: ts[i] for key, ts in col_times.items() if ts[i] is not None}
+        cur = stage_now[i]
+        cur_date = cur_dates[i]
         # the current stage always counts (its column may have no value, or the stage text differs a little)
-        match = next((s for (p, s) in stage_col if p == pipe and norm(s) == norm(cur)), cur)
+        match = first_match.get((pipe, norm(cur)), cur)
         if (pipe, match) not in times and (cur_date or created[i]):
             times[(pipe, match)] = cur_date or created[i]
         hist.append(times)
 
     # --- stages per pipeline: only stages some deal sits in or passed through ------------------------------------------
+    won_l, lost_l = won_flag.tolist(), lost_flag.tolist()
     by_pipe_stage = defaultdict(set)
     kind_votes = defaultdict(Counter)
     for i in range(n):
         for (p_, stage) in hist[i]:
             by_pipe_stage[p_].add(stage)
-        cur = d["Deal Stage"].iat[i]
-        match = next((s for (p_, s) in hist[i] if p_ == d["Pipeline"].iat[i] and norm(s) == norm(cur)), cur)
-        if won_flag.iat[i]:
-            kind_votes[(d["Pipeline"].iat[i], match)]["won"] += 1
-        elif lost_flag.iat[i]:
-            kind_votes[(d["Pipeline"].iat[i], match)]["lost"] += 1
+        cur = norm(stage_now[i])
+        match = next((s for (p_, s) in hist[i] if p_ == pipe_of[i] and norm(s) == cur), stage_now[i])
+        if won_l[i]:
+            kind_votes[(pipe_of[i], match)]["won"] += 1
+        elif lost_l[i]:
+            kind_votes[(pipe_of[i], match)]["lost"] += 1
 
     def kind_of(pipe: str, stage: str) -> str:
         votes = kind_votes.get((pipe, stage))
@@ -192,6 +211,10 @@ def load_deals(path: str, companies: pd.DataFrame, today: pd.Timestamp) -> Deals
             return "lost"
         return "open"
 
+    entries_by_pipe: dict = defaultdict(dict)                  # pipeline -> deal -> {stage: first entered}
+    for i, times in enumerate(hist):
+        for (p_, s), t in times.items():
+            entries_by_pipe[p_].setdefault(i, {})[s] = t
     counts = Counter(d["Pipeline"])
     pipe_names = sorted((p for p in by_pipe_stage if p), key=lambda p: _pipeline_rank(p, counts[p]))
     deals = Deals(df=d)
@@ -201,8 +224,7 @@ def load_deals(path: str, companies: pd.DataFrame, today: pd.Timestamp) -> Deals
         lost = [s for s in names if kind_of(pipe, s) == "lost"]
         won = [s for s in names if kind_of(pipe, s) == "won"]
         mid = [s for s in names if s not in lost and s not in won]
-        entries = {i: {s: t for (p_, s), t in hist[i].items() if p_ == pipe} for i in range(n)
-                   if any(p_ == pipe for (p_, _s) in hist[i])}
+        entries = entries_by_pipe.get(pipe, {})
         created_map = {i: created[i] for i in entries if created[i] is not None}
         ordered = lost + _order_stages(mid, entries, created_map, pipe) + won
         stage_dicts = []
@@ -215,15 +237,14 @@ def load_deals(path: str, companies: pd.DataFrame, today: pd.Timestamp) -> Deals
         deals.pipelines.append({"name": pipe, "stages": stage_dicts})
 
     # --- per deal: timeline, created, won / lost dates ---------------------------------------------------------------
+    kinds = {st["id"]: st["kind"] for st in deals.stages}
     for i in range(n):
-        pipe = d["Pipeline"].iat[i]
         line = sorted((t, deals.stage_of[key]) for key, t in hist[i].items() if key in deals.stage_of)
         start = created[i] or (line[0][0] if line else today)
         if line and line[0][0] < start:
             start = line[0][0]
         deals.created.append(start)
         deals.timeline.append(line)
-        kinds = {st["id"]: st["kind"] for st in deals.stages}
         w = next((t for t, lv in line if kinds.get(lv) == "won"), None)
         lo = next((t for t, lv in line if kinds.get(lv) == "lost"), None)
         deals.won.append(w)
@@ -253,8 +274,13 @@ def _match_companies(deals: Deals, companies: pd.DataFrame) -> None:
                 by_domain[v].append(i)
     by_first_deal = defaultdict(list)
     if "First Deal Created Date" in companies.columns:
-        for i, v in enumerate(companies["First Deal Created Date"].fillna("")):
-            t = pd.to_datetime(v, errors="coerce")
+        first_deal = companies["First Deal Created Date"].fillna("")
+        try:
+            parsed = pd.to_datetime(first_deal, errors="coerce")
+        except (ValueError, TypeError):
+            parsed = first_deal.map(lambda v: pd.to_datetime(v, errors="coerce"))
+        for i, (bulk, v) in enumerate(zip(parsed, first_deal, strict=True)):
+            t = pd.to_datetime(v, errors="coerce") if (pd.isna(bulk) and v) else bulk   # rejected by the bulk parse: retry alone
             if not pd.isna(t):
                 by_first_deal[pd.Timestamp(t)].append(i)
     create_counts = Counter(deals.created)
@@ -267,12 +293,16 @@ def _match_companies(deals: Deals, companies: pd.DataFrame) -> None:
     primary_col = next((cols[c] for c in PRIMARY_ID_COLUMNS if c in cols), None)
     exact_only = bool(id_col or primary_col)         # the export carries HubSpot's own links: a deal with none is not guessed at
     name_col = next((cols[c] for c in ASSOCIATION_NAME_COLUMNS if c in cols), None)
+    col_list = {c: d[c].tolist() for c in {primary_col, id_col, name_col, "Company name", "Deal Name", "email"} if c in d.columns}
+    company_name_l, deal_name_l, email_l = col_list.get("Company name"), col_list["Deal Name"], col_list.get("email")
+    name_l = col_list.get(name_col)
+    token_split = re.compile(r"[;,\s]+").split
     for i in range(n):
         row = -1
         how = ""
         for col, label in ((primary_col, "association (primary)"), (id_col, "association")):
             if col and row < 0:
-                for token in re.split(r"[;,\s]+", str(d[col].iat[i])):
+                for token in token_split(str(col_list[col][i])):
                     if token.strip() in by_id:
                         row, how = by_id[token.strip()], label
                         break
@@ -281,19 +311,19 @@ def _match_companies(deals: Deals, companies: pd.DataFrame) -> None:
             deals.how[i] = how
             continue
         if row < 0 and name_col:
-            r = pick(by_name.get(norm(d[name_col].iat[i]), []))
+            r = pick(by_name.get(norm(name_l[i]), []))
             if r >= 0:
                 row, how = r, "association name"
-        if row < 0 and "Company name" in d.columns and d["Company name"].iat[i].strip():
-            r = pick(by_name.get(norm(d["Company name"].iat[i]), []))
+        if row < 0 and company_name_l is not None and company_name_l[i].strip():
+            r = pick(by_name.get(norm(company_name_l[i]), []))
             if r >= 0:
                 row, how = r, "company name"
-        if row < 0 and norm(d["Deal Name"].iat[i]) not in GENERIC_DEAL_NAMES:
-            r = pick(by_name.get(norm(d["Deal Name"].iat[i]), []))
+        if row < 0 and norm(deal_name_l[i]) not in GENERIC_DEAL_NAMES:
+            r = pick(by_name.get(norm(deal_name_l[i]), []))
             if r >= 0:
                 row, how = r, "deal name"
-        if row < 0 and "email" in d.columns and "@" in d["email"].iat[i]:
-            dom = d["email"].iat[i].split("@")[-1].strip().lower()
+        if row < 0 and email_l is not None and "@" in email_l[i]:
+            dom = email_l[i].split("@")[-1].strip().lower()
             if dom and dom not in FREE_MAIL:
                 r = pick(by_domain.get(dom, []))
                 if r >= 0:
