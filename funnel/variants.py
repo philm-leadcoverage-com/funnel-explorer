@@ -117,6 +117,9 @@ def build_variants(ctx: Context) -> dict:
     Returns:
         ``{variant key: finished Context}``, the default variant first.
     """
+    ctx.path_cache = {}
+    ctx.filter_cache = {}
+    ctx.row_cache = {}
     ctx.kind_cache = {}                                    # shared by every variant (filled the first time a company is asked about)
     dims = find_variant_dims(ctx)
     ctx.variant_dims = dims
