@@ -8,6 +8,7 @@ import pandas as pd
 
 from .clients import stage_label_overrides
 from .context import Context
+from .deals import add_temp_companies, load_deals
 from .settings import (
     BACKFILL_STAMP,
     BAND_COLORS,
@@ -141,6 +142,18 @@ def step1_load_and_check_export(ctx: Context) -> None:
             STAGE_COL[_m.group(1).strip().lower()] = _c
             display.setdefault(_m.group(1).strip().lower(), _m.group(1).strip())
 
+    # --- the deals export (optional): matched to the companies; deals without a company get a temporary company ---
+    deals = None
+    if cfg.deals_csv:
+        print(f"      Loading deals: {cfg.deals_csv} ...")
+        deals = load_deals(cfg.deals_csv, df, cfg.today)
+        _opp = STAGE_COL.get("opportunity") or STAGE_COL.get("opp")
+        _cust = STAGE_COL.get("customer")
+        df = add_temp_companies(deals, df, _opp, _cust)
+        _s = deals.summary
+        print(f"      {_s['deals']:,} deals in {len(deals.pipelines)} pipelines ({len(deals.stages)} stages); "
+              f"{_s['matched']:,} matched to a company {_s['by']}; {_s.get('temporary', 0):,} temporary companies added")
+
     # The text of each company's CURRENT lifecycle stage, cleaned: blanks for missing values,
     # surrounding spaces removed, all lower case (so it can be compared with the stage names).
     raw_stage = df["Lifecycle Stage"].fillna("").astype(str).str.strip()
@@ -265,7 +278,7 @@ def step1_load_and_check_export(ctx: Context) -> None:
 
     # --- values handed to the later steps ---
     ctx.update(
-        BACKFILL=BACKFILL, LV=LV, STAGE_COL=STAGE_COL, STAGE_LEVEL=STAGE_LEVEL,
+        deals=deals, BACKFILL=BACKFILL, LV=LV, STAGE_COL=STAGE_COL, STAGE_LEVEL=STAGE_LEVEL,
         copy_names=copy_names, created_list=created_list, cur_list=cur_list, df=df, labels=labels,
         stage_dates=stage_dates, stage_text_norm=stage_text_norm, start=start,
     )
