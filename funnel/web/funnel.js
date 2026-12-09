@@ -301,8 +301,37 @@ window.__fs = function (DATA) {
    * @param {boolean} dimmed true = fade, false = restore.
    */
   function setRibbons(dimmed) {
-    var colors = dimmed ? DATA.linkColors.map(dim) : DATA.linkColors;
-    Plotly.restyle(gd, { "link.color": [colors] }, [0]);
+    ribbonsDimmed = dimmed;
+    applyRibbons();
+  }
+
+  // --- Hide Downward Movement ---------------------------------------------------------------------------
+  // hideDown: the dark grey "moved down" ribbons are drawn invisible (only the picture changes, not the data).
+  // isDown[j]: true when ribbon j goes to a LOWER stage than it starts in (the same rule as the Python code uses).
+  // hoverAll / hoverNoDown: the ribbons' tooltip texts, without and with the moved-down ones blanked.
+  var hideDown = false, ribbonsDimmed = false, isDown = null, hoverAll = null, hoverNoDown = null;
+
+  /** Work out once which ribbons move down, and keep the tooltip texts. */
+  function readRibbonKinds() {
+    if (isDown) return;
+    isDown = (DATA.links || []).map(function (l) {
+      var a = idxKey[l[0]], b = idxKey[l[1]];
+      return !!(a && b && b[1] < a[1]);
+    });
+    hoverAll = gd.data[0].link.customdata.slice();
+    hoverNoDown = hoverAll.map(function (t, j) { return isDown[j] ? "" : t; });
+  }
+
+  /** The ribbon colors to draw now: the originals, minus the moved-down ones when hidden, faded when a company is selected. */
+  function ribbonColors() {
+    readRibbonKinds();
+    var base = hideDown ? DATA.linkColors.map(function (c, j) { return isDown[j] ? "rgba(0,0,0,0)" : c; }) : DATA.linkColors;
+    return ribbonsDimmed ? base.map(dim) : base;
+  }
+
+  /** Draw the ribbons with the current hide / fade state (a hidden ribbon also gets no tooltip). */
+  function applyRibbons() {
+    Plotly.restyle(gd, { "link.color": [ribbonColors()], "link.customdata": [hideDown ? hoverNoDown : hoverAll] }, [0]);
   }
 
   /**
@@ -1497,6 +1526,33 @@ window.__fs = function (DATA) {
     });
   }
 
+  // --- the Hide Downward Movement button ---
+  var hideBtn = document.getElementById("hidedown");
+  var titleText = gd.layout && gd.layout.title ? gd.layout.title.text : "";
+  hideBtn.addEventListener("click", function () {
+    hideDown = !hideDown;
+    hideBtn.textContent = hideDown ? "Show Downward Movement" : "Hide Downward Movement";
+    hideBtn.style.background = hideDown ? "#dbe8fd" : "";
+    ribbonColors();
+    // The picture's key line no longer mentions the dark grey ribbons while they are hidden.
+    var text = hideDown ? titleText.replace(", dark grey = moved down", "") : titleText;
+    Plotly.update(gd, { "link.color": [ribbonColors()], "link.customdata": [hideDown ? hoverNoDown : hoverAll] },
+                  titleText ? { "title.text": text } : {}, [0]);
+  });
+
+  // --- the Ribbon width drop-down: swap in the layout Python worked out for the chosen scale ---
+  var scaleSel = document.getElementById("scale");
+  scaleSel.value = DATA.scale;
+  scaleSel.addEventListener("change", function () {
+    var pk = DATA.scales && DATA.scales[scaleSel.value];
+    if (!pk) return;
+    gd.style.height = pk.height + "px";
+    // The page redraws and its "afterplot" handler re-places the month names and the highlight.
+    Plotly.update(gd, { "link.value": [pk.values], "node.y": [pk.nodeY], "domain.y": [[0, pk.domainTop]] },
+                  { height: pk.height }, [0]);
+    showCompass();
+  });
+
   // Wait (checking every 100 ms) until Plotly has finished drawing the boxes, then wire
   // up the chart events. Plotly draws asynchronously, so this cannot be done immediately.
   var timer = setInterval(function () {
@@ -1509,8 +1565,10 @@ window.__fs = function (DATA) {
       gd.on("plotly_click", function (ev) {
         var p = ev && ev.points && ev.points[0];
         if (!p || p.pointNumber === undefined) return;
-        if (p.source !== undefined) openLink(p.pointNumber);
-        else openStage(p.pointNumber);
+        if (p.source !== undefined) {
+          if (hideDown && isDown && isDown[p.pointNumber]) return;     // a hidden ribbon cannot be clicked
+          openLink(p.pointNumber);
+        } else openStage(p.pointNumber);
       });
       // Every time Plotly redraws, hide the helpers again and re-draw the highlight.
       gd.on("plotly_afterplot", function () { hideDummies(); placeMonthRow(); setTimeout(draw, 50); });
