@@ -154,27 +154,28 @@ def load_deals(path: str, companies: pd.DataFrame, today: pd.Timestamp) -> Deals
     for i in range(n):
         pipe = d["Pipeline"].iat[i]
         times = {}
+        # Every stage the deal has a date for, in ANY pipeline: a deal that moved from one pipeline to another (for example
+        # from a pre-sales to a sales pipeline) keeps the dates of its earlier pipeline, so its journey crosses pipelines.
         for (p, stage), col in stage_col.items():
-            if p == pipe:
-                t = when(d[col].iat[i])
-                if t is not None:
-                    times[stage] = t
+            t = when(d[col].iat[i])
+            if t is not None:
+                times[(p, stage)] = t
         cur = d["Deal Stage"].iat[i]
         cur_date = when(d["Date entered current stage"].iat[i]) if "Date entered current stage" in d else None
         # the current stage always counts (its column may have no value, or the stage text differs a little)
         match = next((s for (p, s) in stage_col if p == pipe and norm(s) == norm(cur)), cur)
-        if match not in times and (cur_date or created[i]):
-            times[match] = cur_date or created[i]
+        if (pipe, match) not in times and (cur_date or created[i]):
+            times[(pipe, match)] = cur_date or created[i]
         hist.append(times)
 
     # --- stages per pipeline: only stages some deal sits in or passed through ------------------------------------------
     by_pipe_stage = defaultdict(set)
     kind_votes = defaultdict(Counter)
     for i in range(n):
-        for stage in hist[i]:
-            by_pipe_stage[d["Pipeline"].iat[i]].add(stage)
+        for (p_, stage) in hist[i]:
+            by_pipe_stage[p_].add(stage)
         cur = d["Deal Stage"].iat[i]
-        match = next((s for s in hist[i] if norm(s) == norm(cur)), cur)
+        match = next((s for (p_, s) in hist[i] if p_ == d["Pipeline"].iat[i] and norm(s) == norm(cur)), cur)
         if won_flag.iat[i]:
             kind_votes[(d["Pipeline"].iat[i], match)]["won"] += 1
         elif lost_flag.iat[i]:
@@ -200,7 +201,8 @@ def load_deals(path: str, companies: pd.DataFrame, today: pd.Timestamp) -> Deals
         lost = [s for s in names if kind_of(pipe, s) == "lost"]
         won = [s for s in names if kind_of(pipe, s) == "won"]
         mid = [s for s in names if s not in lost and s not in won]
-        entries = {i: hist[i] for i in range(n) if d["Pipeline"].iat[i] == pipe}
+        entries = {i: {s: t for (p_, s), t in hist[i].items() if p_ == pipe} for i in range(n)
+                   if any(p_ == pipe for (p_, _s) in hist[i])}
         created_map = {i: created[i] for i in entries if created[i] is not None}
         ordered = lost + _order_stages(mid, entries, created_map, pipe) + won
         stage_dicts = []
@@ -215,7 +217,7 @@ def load_deals(path: str, companies: pd.DataFrame, today: pd.Timestamp) -> Deals
     # --- per deal: timeline, created, won / lost dates ---------------------------------------------------------------
     for i in range(n):
         pipe = d["Pipeline"].iat[i]
-        line = sorted((t, deals.stage_of[(pipe, s)]) for s, t in hist[i].items() if (pipe, s) in deals.stage_of)
+        line = sorted((t, deals.stage_of[key]) for key, t in hist[i].items() if key in deals.stage_of)
         start = created[i] or (line[0][0] if line else today)
         if line and line[0][0] < start:
             start = line[0][0]
