@@ -225,10 +225,6 @@ DEALS_CSV = ""
 # company association column. A deal that cannot be matched becomes a TEMPORARY company named after the deal. Set False to
 # leave such deals out of the chart instead.
 TEMP_COMPANIES_FOR_DEALS = True
-# The open chart draws a company whose deal closed won in its Closed Won stage that month and in Customer from the next month on,
-# so the ribbons run on from the deal flow into Customer even when HubSpot has not moved the company's lifecycle stage yet.
-# Set False to show only what HubSpot's lifecycle stage says (then such a company stays in Closed Won).
-WON_DEAL_COUNTS_AS_CUSTOMER = True
 # Pixels between Customer and the deal flow (the closed strip, or the header and bar of the open deal flow). Both states use
 # the same space so the chart does not jump.
 OPEN_STRIP_PX = 96
