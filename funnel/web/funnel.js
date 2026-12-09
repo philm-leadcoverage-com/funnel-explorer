@@ -2369,7 +2369,7 @@ window.__fs = function (DATA) {
     }
     if (L.minBand) for (var b in bandH) if (+b >= L.minBand[0]) bandH[b] = Math.max(bandH[b], L.minBand[1]);
     var order = Object.keys(present).map(Number).sort(function (a, c) { return rk(c) - rk(a); });
-    var slots = [], slotOf = {}, cursor = L.edgePad, doneStrip = {}, prevGrp = null;
+    var slots = [], slotOf = {}, cursor = L.edgePad + (L.stripTop ? L.stripPx : 0), doneStrip = {}, prevGrp = null;
     order.forEach(function (lv) {
       var hidden = dealOpen && LVL[lv] && collapsedPipes[LVL[lv].pipe], key, h;
       var grp = LVL[lv] ? "p" + LVL[lv].pipe : "l";
@@ -2487,8 +2487,8 @@ window.__fs = function (DATA) {
     // where the strip / bar goes: right under the Customer band
     var custSlot = null;
     lastLay.slots.forEach(function (s) { if (s.level === LAY.stripBelow) custSlot = s; });
-    if (!custSlot) return;
-    var by = top + custSlot.bottom + (gapOn ? GAP_ON_PX : LAY.gap) + 16, bw = 0;      // 16 px of room between Customer and the bar
+    if (!custSlot && !LAY.stripTop) return;
+    var by = (custSlot ? top + custSlot.bottom + (gapOn ? GAP_ON_PX : LAY.gap) : top) + 16, bw = 0;     // no Customer band: the strip sits at the top      // 16 px of room between Customer and the bar
     for (var bi in boxes) { if (idxKey[bi]) { bw = boxes[bi].r - boxes[bi].l; break; } }
     function counts(y, lines) {
       for (k = 0; k < MONTHS.length; k++) {
@@ -2626,7 +2626,7 @@ window.__fs = function (DATA) {
       return true;
     }
     if (!dealOpen) {
-      if (holdClosed) return false;                          // it was just closed by hand: stay closed
+      if (holdClosed || !openTwinExists()) return false;     // it was just closed by hand, or this combination has no open version: stay closed
       current = i;
       autoOpened = true;
       switchVersion({ dealsOpen: 1 }, undefined, { autoOpened: true, keepPipes: companyPipes(i) });
@@ -3014,14 +3014,22 @@ window.__fs = function (DATA) {
    * @param {Object} change The flags to change: any of hidePre, hideOther, showExcluded (0 or 1) and only ("", "success" or "qualified").
    * @param {Object=} keepHid The ribbon hide choices the new page starts with (default: the ones now).
    */
+  function versionKey(v) {
+    return "p" + (v.hidePre ? 1 : 0) + "o" + (v.hideOther ? 1 : 0) + "e" + (v.showExcluded ? 1 : 0) +
+           "m" + ({ success: "s", qualified: "q", both: "b", deals: "x", won: "w" }[v.only] || "n") + (v.orphans ? "r1" : "") + (DEALS ? "d" + (v.dealsOpen ? 1 : 0) : "");
+  }
+
+  /** Does the deal flow have an open version for the Show/Hide choices this page is built for? */
+  function openTwinExists() {
+    var v = { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded, orphans: VAR.orphans || 0, dealsOpen: 1 };
+    return typeof window.__funnelHas !== "function" || window.__funnelHas(versionKey(v));
+  }
+
   function switchVersion(change, keepHid, extra) {
     var v = { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded, dealsOpen: VAR.dealsOpen || 0, orphans: VAR.orphans || 0 };
     for (var f in change) v[f] = change[f];
     if (v.only) v.hideOther = 0;                       // successes, qualified leads and companies with deals are never picked from Other
-    var mkKey = function () {
-      return "p" + (v.hidePre ? 1 : 0) + "o" + (v.hideOther ? 1 : 0) + "e" + (v.showExcluded ? 1 : 0) +
-             "m" + ({ success: "s", qualified: "q", both: "b", deals: "x", won: "w" }[v.only] || "n") + (v.orphans ? "r1" : "") + (DEALS ? "d" + (v.dealsOpen ? 1 : 0) : "");
-    };
+    var mkKey = function () { return versionKey(v); };
     var key = mkKey(), has = function (k) { return typeof window.__funnelHas !== "function" || window.__funnelHas(k); };
     if (v.orphans && !has(key)) {                      // only a few versions hold the deals without companies
       v.hideOther = 0; v.hidePre = 0; v.showExcluded = 0;
@@ -3032,7 +3040,8 @@ window.__fs = function (DATA) {
     if (DEALS && v.dealsOpen && typeof window.__funnelHas === "function" && !window.__funnelHas(key)) {
       key = key.slice(0, -1) + "0";                    // no open twin for this combination: show it with the deal flow closed
       v.dealsOpen = 0;
-      if (extra) extra.autoOpened = false;
+      extra = extra || {};                              // the page that loads must stay closed, or it would try to open again (a reload loop)
+      extra.autoOpened = false; extra.userClosed = true;
       snapMsg.textContent = "The deal flow can only be opened with " + preLabel + " and the excluded companies in their usual setting, so it is closed here.";
     }
     window.__funnelState = {

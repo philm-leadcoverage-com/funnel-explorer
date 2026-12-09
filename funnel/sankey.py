@@ -310,6 +310,9 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     use_dummy = NCOLS >= 2                                    # (a single column needs no trick)
     col_n = Counter(node_col)                                 # number of boxes in each column
 
+    # The deal flow strip sits under the Customer band. A chart with no Customer box has no such band, so the strip goes at the top.
+    strip_at_top = ctx.strip_below is not None and ctx.strip_below not in set(node_level.values())
+
     def layout_for(mode: str, box_max: float = BOX_MAX_PX) -> dict:
         """Work out the box heights, positions and chart height for one ribbon width scale.
 
@@ -346,6 +349,8 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         # Stack the bands from the top (highest stage) to the bottom (Subscriber).
         band_top, band_bottom = {}, {}
         cursor = float(EDGE_PAD_PX)                           # y position (pixels from the top) of the next band
+        if strip_at_top:                                      # no Customer band in this chart: the strip goes above the top band
+            cursor += ctx.strip_px
         for lvl in sorted(band_h, key=lambda v: -rk[v]):      # top band first
             band_top[lvl] = cursor
             band_bottom[lvl] = cursor + band_h[lvl]
@@ -505,7 +510,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         "edgePad": EDGE_PAD_PX, "pad": PAD_PX, "hdrGap": HEADER_GAP_PX, "marginT": MARGIN_T, "marginB": MARGIN_B,
         "gap": BAND_GAP_PX, "pre": _pre_i,
         "minBand": list(ctx.min_band) if ctx.min_band else None,
-        "stripBelow": ctx.strip_below, "stripPx": ctx.strip_px,
+        "stripBelow": ctx.strip_below, "stripPx": ctx.strip_px, "stripTop": bool(strip_at_top),
     }
 
     # --- values handed to the later steps ---
