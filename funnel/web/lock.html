@@ -85,7 +85,7 @@ async function unlock() {
     }
     var enc = new TextEncoder();
     // Turn the typed password into a key: PBKDF2 with SHA-256 and the same salt/rounds as Python.
-    var base = await crypto.subtle.importKey("raw", enc.encode(AUTO ? "open" : document.getElementById("pw").value),
+    var base = await crypto.subtle.importKey("raw", enc.encode(AUTO ? "open" : document.getElementById("pw").value.replace(/[\u200B-\u200D\uFEFF]/g, "").trim()),
                                              "PBKDF2", false, ["deriveKey"]);
     theKey = await crypto.subtle.deriveKey(
       { name: "PBKDF2", salt: bytesOf(SALT), iterations: ITER, hash: "SHA-256" }, base,
