@@ -12,7 +12,7 @@ import pandas as pd
 
 from .context import Context
 from .dealflow import NOW_DEAL_LEVELS, NOW_DEAL_NAMES, deal_page_data, now_levels
-from .journeys import random_kind
+from .journeys import deal_pipeline_level_now, random_kind
 from .sankey import WIDE_CHART_PX
 from .settings import (
     AGENCY_LOGO_URL,
@@ -275,6 +275,9 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
     #   16 the stages the company only passed THROUGH inside a month, as [month column, stage, ...] in order;
     #      empty for most companies and for companies that are not on the chart (see via in step 5)
     #   17 1 if "Random qualified lead" (in MQL or SQL now, and was a Subscriber or Lead before)
+    #   18 the numbers of the company's deals (see deal_page_data)
+    #   19 the deal stage level the company is in now (not Closed Lost), or -1 (the Export menu's Detailed Success)
+    #   20 the lifecycle level (0..6) the company is in now, whatever its deals
     # snap_strings[r]: one character per month for charted company r ("-" = did not exist yet, otherwise the level
     # 0..6), made for all companies at once from a small lookup table.
     # One character per month: "-" = not created yet, otherwise chr(48 + level id) ("0".."6" for the lifecycle stages, then
@@ -315,7 +318,7 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
                      details_for_row(i), logo_token(logo_all[i]) if logo_all else "",
                      entry_days[keep_row[i]] if i in keep_row else [], now_level.get(i, cur_list[i]),
                      via[keep_row[i]] if i in keep_row else [], is_qualified,
-                     row_deals.get(i, [])])
+                     row_deals.get(i, []), deal_pipeline_level_now(ctx, i), int(cur_list[i])])
     print(f"      {n_success:,} companies match the Random success button "
           f"(created before {cfg.random_before}, now {labels[OPP_LEVEL]}, {labels[OPP_LEVEL + 1]} or in a deal pipeline, started below "
           f"{labels[MQL_LEVEL]}, and passed through {labels[MQL_LEVEL]} or {labels[SQL_LEVEL]})")
