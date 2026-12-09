@@ -1289,6 +1289,7 @@ window.__fs = function (DATA) {
   // COPY_NAMES come from the data, one per stage from the bottom up: the account's own name for its first stage
   // (Subscriber, Prospect, Target ...), then Lead, MQL, SQL, Opp, Customer. "" = not part of the copied funnel (Other).
   var COPY_NAMES = DATA.copyNames || STAGE;
+  var COPY_ICONS = /[\u{1F000}-\u{1FFFF}\u2190-\u21FF\u2300-\u23FF\u2460-\u27BF\u2900-\u2BFF\uFE00-\uFE0F\u200D]/gu;   // icons in HubSpot stage names are left out of the copy
 
   /**
    * Build the text that the Copy funnel button copies.
@@ -1315,16 +1316,18 @@ window.__fs = function (DATA) {
         lines.push(line);
       }
       if (DEALS && copyDeals && DEALS.everCompanies) {          // the deal stages: companies (Logos) and deals that have ever been in each
-        var dl = [];
+        var dl = [], byPipe = {}, pipeOrder = [];
         DEALS.levels.forEach(function (lv, x) {
           var co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
           if (!co && !de) return;
           var pco = k > 0 ? DEALS.everCompanies[k - 1][x] : 0, pde = k > 0 ? DEALS.everDeals[k - 1][x] : 0;
           var add = function (n, p) { return k > 0 ? " (" + (n - p ? "+" + (n - p).toLocaleString("en-US") : "~") + ")" : ""; };
-          dl.push("  " + DEALS.pipes[lv.pipe].name + " > " + lv.name + ": Companies " + co.toLocaleString("en-US") + add(co, pco) +
-                  ", Deals " + de.toLocaleString("en-US") + add(de, pde));
+          if (!byPipe[lv.pipe]) { byPipe[lv.pipe] = []; pipeOrder.push(lv.pipe); }
+          byPipe[lv.pipe].push("      " + lv.name.replace(COPY_ICONS, "").replace(/\s+/g, " ").trim() + ": Companies " + co.toLocaleString("en-US") + add(co, pco) +
+                               ", Deals " + de.toLocaleString("en-US") + add(de, pde));
         });
-        if (dl.length) lines.push("Deal flow (ever in the stage):"), dl.forEach(function (t) { lines.push(t); });
+        pipeOrder.forEach(function (pn) { dl.push("  " + DEALS.pipes[pn].name); byPipe[pn].forEach(function (t) { dl.push(t); }); });
+        if (dl.length) { lines.push(""); lines.push("Deal flow (ever in the stage):"); lines.push(""); dl.forEach(function (t) { lines.push(t); }); }
       }
       blocks.push(lines.join("\n"));
     }
