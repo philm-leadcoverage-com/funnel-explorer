@@ -1,6 +1,6 @@
 """The deals export: reading it, ordering pipelines and stages, matching deals to companies, temporary companies.
 
-The deal flow sits between Opportunity and Customer in the chart. This module only works out the DATA (which deal belongs to
+The deal pipeline sits between Opportunity and Customer in the chart. This module only works out the DATA (which deal belongs to
 which company, which stages exist in which order, when each deal entered each stage); step 4b in ``dealflow.py`` turns that
 into month-end positions and ``search_index.py`` hands it to the page.
 
@@ -313,7 +313,7 @@ def add_temp_companies(deals: Deals, df: pd.DataFrame, opp_col: str | None, cust
     A temporary company is named after the deal's "Company name" (deals with the same name share one company) or, without it,
     after the deal's own name (one company per deal). It is created when its first deal was created, has a lifecycle
     stage of "Other" only to keep the table valid: the chart takes it out of every lifecycle box (no Opportunity, no Customer)
-    and draws it in the deal stages of the open deal flow. Its "Temporary company" column says so on the page.
+    and draws it in the deal stages of the open deal pipeline. Its "Temporary company" column says so on the page.
 
     Args:
         deals: The matched deals (``company_row`` is updated for every deal that gets a temporary company).
