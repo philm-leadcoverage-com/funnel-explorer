@@ -129,7 +129,7 @@ def build_page_and_write_files(ctx: Context) -> None:
     # serve every variant; each variant gets its own iv, the 12 random bytes AES-GCM needs (never reused with one key).
     salt = secrets.token_bytes(16)
     # Password -> 32-byte key (PBKDF2-HMAC-SHA256, PBKDF2_ITERATIONS rounds).
-    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS, dklen=32)
+    key = hashlib.pbkdf2_hmac("sha256", password.strip().strip("\u200b\u200c\u200d\ufeff").encode("utf-8"), salt, PBKDF2_ITERATIONS, dklen=32)
     payloads = {}
     for name, page_html in pages.items():
         packer = zlib.compressobj(9, zlib.DEFLATED, -15)      # -15 = raw deflate, no header
