@@ -17,6 +17,22 @@ window.__fs = function (DATA) {
   // rows: one array per company (the column order is documented in the Python code).
   // STAGE: the six stage names. MONTHS: the month names, one per chart column.
   var rows = DATA.rows, STAGE = DATA.stages, MONTHS = DATA.months;
+  // The deal flow (null without a deals export), the vertical rank of every level, and the names of the popup's extra "Now" boxes.
+  var DEALS = DATA.deal || null, RK = DATA.rank || null, NOWNAME = DATA.nowNames || {};
+  // the positions inside one deal record (DATA.deal.deals[n]; see deal_page_data in dealflow.py)
+  var DEAL_F = { id: 0, name: 1, company: 2, pipe: 3, stage: 4, created: 5, closed: 6, amount: 7, owner: 8, quiet: 9,
+                 entries: 10, pos: 11, extra: 12, how: 13, kind: 14 };
+  /** The stage level a month-end character stands for ("0" is level 0, ":" level 10 ...; "-" is not created yet). */
+  function lvOf(ch) { return ch.charCodeAt(0) - 48; }
+  /** The month-end character of a stage level. */
+  function lvCh(l) { return String.fromCharCode(48 + l); }
+  /** The name of a level for text: a deal stage also says its pipeline ("Closed (Active Sales Pipeline)"). */
+  function stageName(l) {
+    var v = DEALS && DEALS.levels ? DEALS.levels.filter(function (x) { return x.id === l; })[0] : null;
+    return v ? v.name + " (" + DEALS.pipes[v.pipe].name + ")" : STAGE[l];
+  }
+  /** Where a level sits from the bottom up (the deal stages sit between Opportunity and Customer in the open chart). */
+  function rk(l) { return RK ? RK[l] : l; }
   // The Plotly chart element and the main page elements we need to talk to.
   var gd = document.getElementById("sankey-plot");
   var q = document.getElementById("q"), sug = document.getElementById("sug");
@@ -133,12 +149,12 @@ window.__fs = function (DATA) {
     while (k < snap.length) {
       // the stages passed through during month k come before that month's own (month-end) stage
       while (v + 1 < via.length && via[v] === k) {
-        out.push(STAGE[via[v + 1]] + " (" + MONTHS[k] + ", passed through)");
+        out.push(stageName(via[v + 1]) + " (" + MONTHS[k] + ", passed through)");
         v += 2;
       }
       var c = snap[k], j = k;
       while (j + 1 < snap.length && snap[j + 1] === c && !stopMonths[j + 1]) j++;
-      if (c !== "-") out.push(STAGE[+c] + " (" + (k === j ? MONTHS[k] : MONTHS[k] + " to " + MONTHS[j]) + ")");
+ if (c !== "-") out.push(stageName(lvOf(c)) + " (" + (k === j ? MONTHS[k] : MONTHS[k] + " to " + MONTHS[j]) + ")");
       k = j + 1;
     }
     return out;
@@ -212,6 +228,9 @@ window.__fs = function (DATA) {
           if (byField[fi] !== undefined) model.details.push([DATA.detailLabels[fi], byField[fi]]);
         });
       });
+    }
+    if (DEALS && !r[6] && (r[18] || []).length) {
+      r[18].forEach(function (n, k) { model.details.push(["Deal " + (k + 1) + ": " + DEALS.deals[n][DEAL_F.name], dealSummary(n)]); });
     }
     return model;
   }
@@ -287,7 +306,22 @@ window.__fs = function (DATA) {
     } else {
       head.appendChild(el("b", "", m.name));
     }
-    head.appendChild(document.createTextNode(m.rest));
+    // [Deal1] [Deal2] ... (oldest first) link to the deals, then the domain name links to the website
+    companyDeals(i).forEach(function (n, k) {
+      var dd = DEALS.deals[n];
+      head.appendChild(document.createTextNode(" "));
+      head.appendChild(dealBase && dd[DEAL_F.id]
+        ? mkLink("[Deal" + (k + 1) + "]", dealBase + encodeURIComponent(dd[DEAL_F.id]), dd[DEAL_F.name] + ": open this deal in HubSpot", "dealtag")
+        : el("span", "dealtag", "[Deal" + (k + 1) + "]"));
+    });
+    var domText = r[1] || "", domAt = domText ? m.rest.indexOf(domText) : -1;
+    if (domAt >= 0 && m.link) {
+      head.appendChild(document.createTextNode(m.rest.slice(0, domAt)));
+      head.appendChild(mkLink(domText, m.link, "Open " + domText + " in a new window"));
+      head.appendChild(document.createTextNode(m.rest.slice(domAt + domText.length)));
+    } else {
+      head.appendChild(document.createTextNode(m.rest));
+    }
     text.appendChild(head);
     text.appendChild(el("div", "path", m.second));
     // The extra details: ONE <dl> holding every label/value pair. Each pair is its own <div> holding one
@@ -304,7 +338,28 @@ window.__fs = function (DATA) {
     }
     holder.appendChild(text);
     info.appendChild(holder);
+    // A button at the bottom of the box folds the details away (only the name line stays) and brings them back.
+    var bar = el("div", "infobtn"), mb = document.createElement("button");
+    mb.type = "button";
+    var paint = function () {
+      info.className = infoMin ? "min" : "";
+      mb.textContent = infoMin ? "\u25BC Expand details" : "\u25B2 Minimize details";
+      mb.title = infoMin ? "Show all the details of this company again" : "Fold the details away and keep only the company name line";
+    };
+    mb.addEventListener("click", function () { infoMin = !infoMin; paint(); });
+    paint();
+    bar.appendChild(mb);
+    if (DEALS) {                                             // the deal flow button sits beside Minimize details and does what the chart's button does
+      var db = document.createElement("button");
+      db.type = "button";
+      db.textContent = dealOpen ? "\u25B2 Close deal flow" : "\u25BC Open deal flow";
+      db.title = dealOpen ? "Close the deal flow again" : "Open the deal flow: the deal stages between Opportunity and Customer";
+      db.addEventListener("click", toggleDealFlow);
+      bar.appendChild(db);
+    }
+    info.appendChild(bar);
   }
+  var infoMin = false;                                       // the company details box is minimized (kept while another company is chosen)
   /**
    * Make an rgba color 70% more transparent (used to fade the ribbons behind a highlight).
    * @param {string} c A color such as "rgba(47,128,237,0.55)".
@@ -330,7 +385,7 @@ window.__fs = function (DATA) {
                     : { down: true, lateral: false, skip: false };
   // The choices that change the list of companies (Other, Pre-LeadCoverage, Excluded) are not drawn by hiding: they are
   // part of the chart version Python built (DATA.variant). Hide Other also hides the Other boxes and their ribbons.
-  var VAR = DATA.variant || { only: "", hidePre: 0, hideOther: 0, showExcluded: 0 };
+  var VAR = DATA.variant || { only: "", hidePre: 0, hideOther: 0, showExcluded: 0, orphans: 0 };
   VAR.only = VAR.only || "";
   var ribbonsDimmed = false, kinds = null, hoverAll = null, titleText0 = null;
   var colOffset = DATA.pre >= 0 ? 1 : 0;     // the Pre column comes first in DATA.columns when there is one
@@ -353,7 +408,7 @@ window.__fs = function (DATA) {
     kinds = (DATA.links || []).map(function (l) {
       var a = idxKey[l[0]], b = idxKey[l[1]];
       if (!a || !b) return "pre";
-      if (b[1] < a[1]) return "down";
+      if (rk(b[1]) < rk(a[1])) return "down";
       if (b[1] === a[1]) return "stay";
       return DATA.skipFrom.indexOf(a[1]) !== -1 && DATA.skipTo.indexOf(b[1]) !== -1 ? "skip" : "up";
     });
@@ -374,7 +429,8 @@ window.__fs = function (DATA) {
     readRibbonKinds();
     var k = kinds[j];
     return (k === "down" && hid.down) || (k === "stay" && hid.lateral) || (k === "skip" && hid.skip) ||
-           (VAR.hideOther && linkTouchesOther(j)) || linkOutOfRange(j);
+           (VAR.hideOther && linkTouchesOther(j)) || linkOutOfRange(j) ||
+           (dealOpen && DATA.links[j] && (nodeHidden(DATA.links[j][0]) || nodeHidden(DATA.links[j][1])));
   }
 
   /** Does ribbon j start or end in a box of the Other stage? */
@@ -547,25 +603,41 @@ window.__fs = function (DATA) {
    * @param {number} i Row number of the company.
    */
   function choose(i) {
+    if (DEALS && dealSelect(i)) return true;           // the page swaps to the open (or closed) one and selects it there
     current = i;
     sug.style.display = "none";
     showInfo(i);
     // the camera button appears as soon as a company is selected
-    snapBtn.style.display = "inline-block";
+    snapBtn.style.display = "inline-flex";
     if (!rows[i][6]) { setRibbons(true); }
     else { setRibbons(false); }
     draw();
     // Plotly redraws asynchronously after restyle, so draw again a little later to be sure.
     setTimeout(draw, 400);
     setTimeout(draw, 1000);
+    return false;
   }
+
+  /** Zoom to 100% and scroll so the selected company's most recent box (the last month it is in) is in view. */
+  function focusSelected() {
+    if (current === null || rows[current][6]) return;
+    if (zoom !== 1) setZoom(1);
+    setTimeout(function () {
+      draw();
+      if (!lastEnd) return;
+      scroller.scrollTo({ left: Math.max(0, lastEnd.r - scroller.clientWidth * 0.7), top: Math.max(0, lastEnd.y - scroller.clientHeight * 0.5), behavior: "auto" });
+    }, 700);
+  }
+  var lastEnd = null, pendingFocus = false;                  // the last box of the company's line; a Random pick wants the focus once its page is ready
 
   /** Remove the selection: empty the search box and info text, erase the highlight, restore ribbons. */
   function clearAll() {
+    var had = current !== null;
     current = null; q.value = ""; sug.style.display = "none"; info.innerHTML = "";
     svg.innerHTML = "";
     snapBtn.style.display = "none"; snapMsg.textContent = "";
     setRibbons(false);
+    if (had) dealClear();
   }
 
   /**
@@ -606,6 +678,8 @@ window.__fs = function (DATA) {
    */
   function draw() {
     svg.innerHTML = "";
+    drawDeals();
+    lastEnd = null;
     if (current === null || rows[current][6]) return;
     // make the overlay exactly as big as the chart (its own size, not the zoomed size on the screen)
     svg.setAttribute("width", wrap.offsetWidth); svg.setAttribute("height", wrap.offsetHeight);
@@ -624,8 +698,33 @@ window.__fs = function (DATA) {
         vi += 2;
       }
       if (snap[k] === "-") continue;
-      idx = DATA.nodes[k + "_" + snap[k]];
+      idx = DATA.nodes[k + "_" + lvOf(snap[k])];
       if (idx !== undefined && boxes[idx]) pts.push(boxes[idx]);
+    }
+    // The other deals of the company (the first deal is the pink line): a teal line through each one's stages; it rejoins the pink
+    // line in the month the deal closes, or stops with a short bar (a break) when the company became a Customer without it.
+    var tealLines = [], tealBreaks = [];
+    if (DEALS && dealOpen && !rows[current][6]) {
+      var mine = companyDeals(current), pinkN = pinkDeal(current);
+      var boxAt = function (k, lv) { var ix = DATA.nodes[k + "_" + lv]; return ix !== undefined ? boxes[ix] : null; };
+      mine.forEach(function (n) {
+        if (n === pinkN) return;
+        var d = DEALS.deals[n], pos = d[DEAL_F.pos], t = [], k0 = -1, k;
+        for (k = 0; k < pos.length; k++) if (pos[k] >= 0) { k0 = k; break; }
+        if (k0 < 0) return;
+        var pb0 = snap[k0] !== "-" ? boxAt(k0, lvOf(snap[k0])) : null;
+        if (pb0) t.push(pb0);
+        for (k = k0; k < pos.length; k++) {
+          if (pos[k] < 0) continue;
+          var bx = boxAt(k, pos[k]), kind = LVL[pos[k]] ? LVL[pos[k]].kind : "open";
+          if (!bx) continue;
+          t.push(bx);
+          var pk = snap[k] !== "-" ? boxAt(k, lvOf(snap[k])) : null;
+          if (kind !== "open") { if (pk && pk !== bx) t.push(pk); break; }                   // closed: rejoin the pink line
+          if (snap[k] !== "-" && lvOf(snap[k]) === 6) { tealBreaks.push(bx); break; }       // the company is a Customer and this deal never won
+        }
+        if (t.length > 1) tealLines.push(t);
+      });
     }
     // From each box to the next: a smooth S-shaped curve when the next box is in a later column, or a straight line
     // from centre to centre when it is in the SAME column (a stage passed through that month). Short stubs join the
@@ -643,6 +742,27 @@ window.__fs = function (DATA) {
         if (p + 2 < pts.length && toRight(b, pts[p + 2])) lines.push("M" + cxb + "," + b.y + " L" + b.r + "," + b.y);
       }
     }
+    lastEnd = pts.length ? pts[pts.length - 1] : null;
+    var TEAL = dark ? "#2dd4bf" : "#0d9488";
+    tealLines.forEach(function (t) {
+      var parts = [];
+      for (var p2 = 0; p2 + 1 < t.length; p2++) {
+        var a2 = t[p2], b2 = t[p2 + 1];
+        if (b2.l >= a2.r - 1) { var xm2 = (a2.r + b2.l) / 2; parts.push("M" + a2.r + "," + a2.y + " C" + xm2 + "," + a2.y + " " + xm2 + "," + b2.y + " " + b2.l + "," + b2.y); }
+        else parts.push("M" + (a2.l + a2.r) / 2 + "," + a2.y + " L" + (b2.l + b2.r) / 2 + "," + b2.y);
+      }
+      parts.forEach(function (dstr) {
+        svg.appendChild(mk("path", { d: dstr, fill: "none", stroke: halo, "stroke-width": 7, "stroke-opacity": 0.9 }));
+        svg.appendChild(mk("path", { d: dstr, fill: "none", stroke: TEAL, "stroke-width": 3.5 }));
+      });
+      t.forEach(function (b) {
+        svg.appendChild(mk("rect", { x: b.l - 3, y: b.y - b.h / 2 - 3, width: b.r - b.l + 6, height: b.h + 6, fill: "none", stroke: TEAL, "stroke-width": 2.5 }));
+      });
+    });
+    tealBreaks.forEach(function (b) {
+      svg.appendChild(mk("path", { d: "M" + (b.r + 7) + "," + (b.y - 11) + " L" + (b.r + 7) + "," + (b.y + 11), stroke: TEAL, "stroke-width": 4, "stroke-linecap": "round" }));
+      svg.appendChild(mk("path", { d: "M" + (b.r + 12) + "," + (b.y - 11) + " L" + (b.r + 12) + "," + (b.y + 11), stroke: TEAL, "stroke-width": 4, "stroke-linecap": "round" }));
+    });
     lines.forEach(function (dstr) {
       svg.appendChild(mk("path", { d: dstr, fill: "none", stroke: halo, "stroke-width": 8, "stroke-opacity": 0.9, "data-halo": "1" }));
       svg.appendChild(mk("path", { d: dstr, fill: "none", stroke: HI, "stroke-width": 4 }));
@@ -673,7 +793,6 @@ window.__fs = function (DATA) {
   // so a click on a suggestion still registers) when it loses focus.
   q.addEventListener("focus", function () { if (matches.length) renderSuggestions(matches); });
   q.addEventListener("blur", function () { setTimeout(function () { sug.style.display = "none"; }, 150); });
-  document.getElementById("clear").addEventListener("click", clearAll);
 
   // ---- click a stage box to list its companies ----
   // idxKey: Plotly box number -> [month column, stage level] (the reverse of DATA.nodes).
@@ -689,10 +808,10 @@ window.__fs = function (DATA) {
   //   membersShort = companies that ENTERED the stage during that month and LEFT it by the end of the next month
   // members is whichever group is showing; popMode ("now", "ever" or "short") says which one.
   // SHOW_MAX: list length cap.
-  var members = [], membersNow = [], membersEver = [], membersShort = [], popMode = "now";
+  var members = [], membersNow = [], membersEver = [], membersShort = [], membersNew = [], popMode = "now";
   var SHOW_MAX = 500;
   var mnow = document.getElementById("mnow"), mever = document.getElementById("mever");
-  var mshort = document.getElementById("mshort");
+  var mshort = document.getElementById("mshort"), mnew = document.getElementById("mnew");
 
   // Sorting. sortBy: "name" (alphabetical), "created" (create date) or "entered" (date entered the
   // stage). sortAsc: true = ascending, false = descending. The choice is kept while the page stays open.
@@ -700,13 +819,18 @@ window.__fs = function (DATA) {
   // list is shown A to Z (sortKey / sortUp below) without losing this choice for the next stage popup.
   var sortBy = "entered", sortAsc = false;
   var sortBtns = { name: document.getElementById("sname"), created: document.getElementById("screated"),
-                   entered: document.getElementById("sentered") };
+                   entered: document.getElementById("sentered"), high: document.getElementById("shigh") };
   var sortAscBtn = document.getElementById("sasc"), sortDscBtn = document.getElementById("sdsc");
   // For the stage popup that is open: popDay[row] = the day the company entered this stage (its latest
   // entry on or before the end of the month shown; days since 1970-01-01), popNew[row] = true when it
   // entered the stage DURING that month (shown as a red asterisk). popIsStage is false for the Pre box,
   // which has neither.
   var popDay = {}, popNew = {}, popIsStage = false;
+  // popHigh[row] = the rank of the highest stage the company has reached by the end of the month shown (Highest Stage sort).
+  var popHigh = {};
+  // popPos = where the clicked stage sits in the "Now" boxes (their index in NOW_ORDER), or -1 when the popup has no stage
+  // (the Now Higher / Now Lower boxes need it).
+  var popPos = -1;
   // popExcluded is true while the popup lists the companies that are not on the chart (they show why they are left out).
   var popExcluded = false;
   // For the "Only in stage for this month" group: popLeft[row] = the day the company left the stage, and
@@ -723,12 +847,60 @@ window.__fs = function (DATA) {
     box.type = "checkbox";
     box.checked = true;
     nowOn[lv] = true;
-    box.addEventListener("change", function () { nowOn[lv] = box.checked; renderModal(); });
+    box.addEventListener("change", function () { nowOn[lv] = box.checked; syncGroups(); renderModal(); });
     lab.appendChild(box);
-    lab.appendChild(document.createTextNode(" Now " + STAGE[lv]));
+    lab.appendChild(document.createTextNode(" Now " + (NOWNAME[lv] || STAGE[lv])));
+    if (NOWNAME[lv]) lab.title = lv === 1000 ? "Customers with a closed-won deal" : lv === 1001 ? "Companies whose deal is still open" : "Companies whose deal closed lost";
     document.getElementById("mchecks").appendChild(lab);
     nowBoxes[lv] = box;
   });
+
+  // "Now Higher" and "Now Lower": two boxes before Now Other that tick or untick, in one go, every "Now" box above or below the
+  // stage that was clicked (popPos). They show a dash when only some of those boxes are ticked. Now Other is in neither.
+  var groupBox = {}, groupDir = { high: 1, low: -1 };
+  ["high", "low"].forEach(function (g) {
+    var lab = el("label", "nowbox"), box = document.createElement("input");
+    box.type = "checkbox";
+    box.addEventListener("change", function () {
+      groupSet(groupDir[g]).forEach(function (lv) { nowOn[lv] = box.checked; nowBoxes[lv].checked = box.checked; });
+      syncGroups();
+      renderModal();
+    });
+    lab.appendChild(box);
+    lab.appendChild(document.createTextNode(g === "high" ? " Now Higher" : " Now Lower"));
+    lab.title = g === "high" ? "Tick or untick every Now box above the stage you clicked (not Now Other)" : "Tick or untick every Now box below the stage you clicked (not Now Other)";
+    var other = nowBoxes[DATA.otherLevel].parentNode;
+    other.parentNode.insertBefore(lab, other);
+    groupBox[g] = box;
+  });
+
+  /** The index in NOW_ORDER (top = highest) that a stage level stands for in the Now boxes, or -1. Deal stages stand for the
+   *  Now box of their kind: closed won, closed lost, or the open Deal box. */
+  function nowPosOf(lv) {
+    var key = lv;
+    if (LVL && LVL[lv]) key = LVL[lv].kind === "won" ? 1000 : LVL[lv].kind === "lost" ? 1002 : 1001;
+    return NOW_ORDER.indexOf(key);
+  }
+
+  /** The "Now" levels (not Other) above (dir 1) or below (dir -1) the stage of the open popup. */
+  function groupSet(dir) {
+    var out = [];
+    if (popPos < 0) return out;
+    NOW_ORDER.forEach(function (lv, n) {
+      if (lv !== DATA.otherLevel && (dir > 0 ? n < popPos : n > popPos)) out.push(lv);
+    });
+    return out;
+  }
+
+  /** Show the state of Now Higher / Now Lower from the single boxes: ticked, unticked or a dash. */
+  function syncGroups() {
+    ["high", "low"].forEach(function (g) {
+      var set = groupSet(groupDir[g]), on = set.filter(function (lv) { return nowOn[lv]; }).length, box = groupBox[g];
+      box.disabled = !set.length;
+      box.checked = set.length > 0 && on === set.length;
+      box.indeterminate = on > 0 && on < set.length;
+    });
+  }
 
   /**
    * Tick or untick every "Show only" box (the list is not redrawn here).
@@ -736,6 +908,7 @@ window.__fs = function (DATA) {
    */
   function setNowAll(on) {
     NOW_ORDER.forEach(function (lv) { nowOn[lv] = on; nowBoxes[lv].checked = on; });
+    syncGroups();
   }
 
   /** The boxes every new popup starts with: all ticked except "Now Other" (companies in the Other box). */
@@ -743,6 +916,7 @@ window.__fs = function (DATA) {
     setNowAll(true);
     nowOn[DATA.otherLevel] = false;
     nowBoxes[DATA.otherLevel].checked = false;
+    syncGroups();
   }
 
   /** Tick "Now Other" as well: used when a popup is about the Other box itself, so its list is not empty. */
@@ -783,6 +957,8 @@ window.__fs = function (DATA) {
       cmp = rows[a][3] < rows[b][3] ? -1 : rows[a][3] > rows[b][3] ? 1 : 0;      // YYYY-MM-DD text sorts correctly
     } else if (key === "entered") {
       cmp = (popDay[a] || 0) - (popDay[b] || 0);
+    } else if (key === "high") {
+      cmp = (popHigh[a] || 0) - (popHigh[b] || 0);
     } else {
       cmp = lower[a][0] < lower[b][0] ? -1 : lower[a][0] > lower[b][0] ? 1 : 0;   // alphabetical (lexicographic)
     }
@@ -792,17 +968,18 @@ window.__fs = function (DATA) {
   }
 
   /** What the open popup is really sorted by: "Entered Stage" does not exist for the Pre box or a ribbon list, so A to Z is used there. */
-  function sortKey() { return sortBy === "entered" && !popIsStage ? "name" : sortBy; }
+  function sortKey() { return (sortBy === "entered" || sortBy === "high") && !popIsStage ? "name" : sortBy; }
   /** The direction the open popup is really sorted in (A to Z for those lists). */
-  function sortUp() { return sortBy === "entered" && !popIsStage ? true : sortAsc; }
+  function sortUp() { return (sortBy === "entered" || sortBy === "high") && !popIsStage ? true : sortAsc; }
   /** A click on a sort button in such a list starts from what is shown (A to Z), so the buttons behave as they look. */
-  function commitSort() { if (sortBy === "entered" && !popIsStage) { sortBy = "name"; sortAsc = true; } }
+  function commitSort() { if ((sortBy === "entered" || sortBy === "high") && !popIsStage) { sortBy = "name"; sortAsc = true; } }
 
   /** Sort both groups of the open popup with the current choice (they may be the same list for the Pre box). */
   function sortLists() {
     membersNow.sort(compareRows);
     if (membersEver !== membersNow) membersEver.sort(compareRows);
     membersShort.sort(compareRows);
+    membersNew.sort(compareRows);
   }
 
   /** Show which sort buttons are active. */
@@ -828,7 +1005,7 @@ window.__fs = function (DATA) {
    * @return {number[]} The row numbers of that group.
    */
   function groupFor(mode) {
-    return mode === "ever" ? membersEver : mode === "short" ? membersShort : membersNow;
+    return mode === "ever" ? membersEver : mode === "short" ? membersShort : mode === "new" ? membersNew : membersNow;
   }
 
   /**
@@ -836,6 +1013,7 @@ window.__fs = function (DATA) {
    * be ticked) and the filter text (first 500 shown).
    */
   function renderModal() {
+    if (dealView) { renderDeals(); return; }
     var t = mfilter.value.trim().toLowerCase();
     var shown = members.filter(function (i) {
       return nowOn[rows[i][15]] && (!t || lower[i][0].indexOf(t) !== -1 || lower[i][1].indexOf(t) !== -1);
@@ -846,10 +1024,17 @@ window.__fs = function (DATA) {
       var d = el("div", "mrow");
       d.appendChild(el("b", "", r[0] || "(no name)"));
       if (popNew[i]) d.appendChild(el("span", "new", "*"));        // red asterisk: entered this stage this month
+      if (popKl && quietIn(i, popKl)) d.appendChild(quietDot());   // teal dot: its deal here has nothing planned
       var entered = (i in popDay) ? "   |   entered this stage " + dayText(popDay[i]) : "";
       if (popMode === "short" && (i in popLeft)) entered += "   |   left it " + dayText(popLeft[i]);
+      var extraText = "";
+      if (popIsStage) {                                                 // Lead status and # Deals, when the export has them
+        var ls = detailText(r, "Lead Status"), nd = detailText(r, "Number of Associated Deals");
+        if (ls) extraText += "   |   Lead status: " + ls;
+        if (nd) extraText += "   |   # Deals: " + nd;
+      }
       d.appendChild(el("span", "sub", "   " + (r[1] || "no domain") + "   |   now: " + stageSince(r) +
-                                      "   |   Created " + r[3] + entered + (popExcluded ? "   |   " + r[6] : "")));
+                                      "   |   Created " + r[3] + entered + extraText + (popExcluded ? "   |   " + r[6] : "")));
       // Clicking a name closes the popup and shows that company's journey.
       d.addEventListener("click", function () {
         mbg.style.display = "none";
@@ -862,6 +1047,7 @@ window.__fs = function (DATA) {
     mcount.textContent = shown.length.toLocaleString() + " of " + members.length.toLocaleString() +
       " companies" + (shown.length > SHOW_MAX ? " (showing the first " + SHOW_MAX + ", type to narrow)" : "") +
       (popMode === "ever" ? ", including ones that have since moved on" : "") +
+      (popMode === "new" ? ", entered this stage during this month (some may have moved on)" : "") +
       (popMode === "short" && popWindow ? ", entered on or after " + dayText(popWindow[0]) +
         " and left on or before " + dayText(popWindow[1]) : "") +
       (popExcluded ? ". Click a name to see its details and why it is not on the chart." : ". Click a name to see its journey.");
@@ -883,6 +1069,7 @@ window.__fs = function (DATA) {
     mnow.className = "mmode" + (mode === "now" ? " on" : "");
     mever.className = "mmode" + (mode === "ever" ? " on" : "");
     mshort.className = "mmode" + (mode === "short" ? " on" : "");
+    mnew.className = "mmode" + (mode === "new" ? " on" : "");
     members = groupFor(mode);
     mfilter.value = "";
     renderModal();
@@ -897,12 +1084,15 @@ window.__fs = function (DATA) {
   function openStage(nodeIdx) {
     var _n = "__NOTICE_SHORT__";
     var title;
+    prepareKind(null);
     popExcluded = false;
     membersNow = [];
     membersEver = [];
-    membersShort = [];
+    membersShort = []; membersNew = [];
     popDay = {};
     popNew = {};
+    popHigh = {};
+    popPos = -1;
     popLeft = {};
     popWindow = null;
     setNowDefault();                                       // every new popup starts with the "Show only" defaults
@@ -916,14 +1106,16 @@ window.__fs = function (DATA) {
       // The Pre bucket is not a stage, so there is no "date entered stage" to sort by.
       popIsStage = false;
       sortBtns.entered.disabled = true;
+      sortBtns.high.disabled = true;
     } else {
       // kl = [month column, stage level] for this box.
       var kl = idxKey[nodeIdx];
       // Not a real box (for example one of the invisible helper boxes): do nothing.
       if (!kl) return;
       if (kl[1] === DATA.otherLevel) showOtherToo();       // the Other box lists companies that are in Other, so show them
-      title = STAGE[kl[1]] + " at the end of " + MONTHS[kl[0]];
-      var want = String(kl[1]);
+      title = stageName(kl[1]) + " at the end of " + MONTHS[kl[0]];
+      prepareKind(kl);
+      var want = lvCh(kl[1]);
       // companies whose month-end stage string has this stage at this month
       for (var j = 0; j < rows.length; j++) {
         if (rows[j][4] && rows[j][4].charAt(kl[0]) === want) membersNow.push(j);
@@ -937,6 +1129,7 @@ window.__fs = function (DATA) {
       // entries of a company are stored as [stage, day, stage, day, ...].
       popIsStage = true;
       sortBtns.entered.disabled = false;
+      sortBtns.high.disabled = false;
       var monthStart = DATA.monthStartDays[kl[0]], monthEnd = DATA.monthEndDays[kl[0]];
       var tally = function (list) {
         list.forEach(function (idx) {
@@ -954,6 +1147,17 @@ window.__fs = function (DATA) {
       };
       tally(membersNow);
       tally(membersEver);
+      membersNew = membersEver.filter(function (idx) { return popNew[idx]; });
+      var seen = {};
+      membersEver.concat(membersNow).forEach(function (idx) {         // the highest stage reached by the end of the month shown
+        if (idx in seen) return;
+        seen[idx] = 1;
+        var fm = rows[idx][11], top = rk(kl[1]);
+        for (var l = 0; fm && l < fm.length; l++) if (fm[l] >= 0 && fm[l] <= kl[0] && l !== DATA.otherLevel && rk(l) > top) top = rk(l);
+        popHigh[idx] = top;
+      });
+      popPos = nowPosOf(kl[1]);
+      syncGroups();
       // "Only in stage for this month": a company qualifies when one of its visits to this stage STARTED during
       // the month shown and ENDED on or before the last day of the NEXT month. A visit ends at the company's next
       // entry (its path moves straight from one stage to another), so a visit that is still going does not count.
@@ -976,6 +1180,7 @@ window.__fs = function (DATA) {
     // the three switch buttons show how many companies are in each group
     mnow.textContent = "In the stage at month end (" + membersNow.length.toLocaleString() + ")";
     mever.textContent = "Ever been in the stage (" + membersEver.length.toLocaleString() + ")";
+    mnew.textContent = "New this month (" + membersNew.length.toLocaleString() + ")";
     mshort.textContent = "Only in stage for this month (" + membersShort.length.toLocaleString() + ")";
     mtitle.textContent = title;
     setMode("now");
@@ -989,9 +1194,10 @@ window.__fs = function (DATA) {
    * Like the Pre box it has one group only, so the three-way switch is hidden, and with no entry date it sorts A to Z.
    */
   function openExcluded() {
+    prepareKind(null);
     popExcluded = true;
-    membersNow = []; membersEver = []; membersShort = [];
-    popDay = {}; popNew = {}; popLeft = {}; popWindow = null;
+    membersNow = []; membersEver = []; membersShort = []; membersNew = [];
+    popDay = {}; popNew = {}; popLeft = {}; popWindow = null; popPos = -1;
     setNowAll(true);                                       // every stage ticked, Other too: nothing is left out of the list
     for (var i = 0; i < rows.length; i++) if (rows[i][6] && String(rows[i][6]).indexOf("Not in the chart") === 0) membersNow.push(i);
     membersEver = membersNow;
@@ -999,6 +1205,7 @@ window.__fs = function (DATA) {
     document.getElementById("mmode").style.display = "none";
     popIsStage = false;
     sortBtns.entered.disabled = true;
+    sortBtns.high.disabled = true;
     sortLists();
     showSortButtons();
     popMode = "now";
@@ -1018,32 +1225,34 @@ window.__fs = function (DATA) {
   function openLink(linkIdx) {
     var lk = DATA.links && DATA.links[linkIdx];
     if (!lk) return;                                       // a helper ribbon: do nothing
+    prepareKind(null);
     var fromPre = lk[0] === DATA.pre, a = null, b = idxKey[lk[1]];
     if (!fromPre) a = idxKey[lk[0]];
     if (!b || (!fromPre && !a)) return;
     popExcluded = false;
-    membersNow = []; membersEver = []; membersShort = [];
-    popDay = {}; popNew = {}; popLeft = {}; popWindow = null;
+    membersNow = []; membersEver = []; membersShort = []; membersNew = [];
+    popDay = {}; popNew = {}; popLeft = {}; popWindow = null; popPos = -1;
     setNowDefault();
     if (b[1] === DATA.otherLevel || (a && a[1] === DATA.otherLevel)) showOtherToo();   // a move into or out of Other
     for (var i = 0; i < rows.length; i++) {
       var s = rows[i][4];
       if (!s) continue;
       if (fromPre) {
-        if (rows[i][7] && !rows[i][6] && s.charAt(0) === String(b[1])) membersNow.push(i);
-      } else if (s.charAt(a[0]) === String(a[1]) && s.charAt(b[0]) === String(b[1])) {
+        if (rows[i][7] && !rows[i][6] && s.charAt(0) === lvCh(b[1])) membersNow.push(i);
+      } else if (s.charAt(a[0]) === lvCh(a[1]) && s.charAt(b[0]) === lvCh(b[1])) {
         membersNow.push(i);
       }
     }
     membersEver = membersNow;
-    var kind = fromPre ? "from " + DATA.preName : a[1] === b[1] ? "stayed" : b[1] > a[1] ? "moved up" : "moved down";
+    var kind = fromPre ? "from " + DATA.preName : a[1] === b[1] ? "stayed" : rk(b[1]) > rk(a[1]) ? "moved up" : "moved down";
     mtitle.textContent = fromPre
-      ? DATA.preName + " to " + STAGE[b[1]] + " at the end of " + MONTHS[b[0]]
-      : STAGE[a[1]] + " at the end of " + MONTHS[a[0]] + " to " + STAGE[b[1]] + " at the end of " +
+      ? DATA.preName + " to " + stageName(b[1]) + " at the end of " + MONTHS[b[0]]
+      : stageName(a[1]) + " at the end of " + MONTHS[a[0]] + " to " + stageName(b[1]) + " at the end of " +
         MONTHS[b[0]] + " (" + kind + ")";
     document.getElementById("mmode").style.display = "none";
     popIsStage = false;
     sortBtns.entered.disabled = true;
+    sortBtns.high.disabled = true;
     sortLists();
     showSortButtons();
     popMode = "now";
@@ -1065,6 +1274,7 @@ window.__fs = function (DATA) {
   mnow.addEventListener("click", function () { setMode("now"); });
   mever.addEventListener("click", function () { setMode("ever"); });
   mshort.addEventListener("click", function () { setMode("short"); });
+  mnew.addEventListener("click", function () { setMode("new"); });
   document.getElementById("mall").addEventListener("click", function () { setNowAll(true); renderModal(); });
   document.getElementById("mnone").addEventListener("click", function () { setNowAll(false); renderModal(); });
   document.getElementById("mclose").addEventListener("click", function () { mbg.style.display = "none"; });
@@ -1104,6 +1314,18 @@ window.__fs = function (DATA) {
         if (k > 0) { var added = n - ever[s][k - 1]; line += " (" + (added ? "+" + added.toLocaleString("en-US") : "~") + ")"; }
         lines.push(line);
       }
+      if (DEALS && copyDeals && DEALS.everCompanies) {          // the deal stages: companies (Logos) and deals that have ever been in each
+        var dl = [];
+        DEALS.levels.forEach(function (lv, x) {
+          var co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
+          if (!co && !de) return;
+          var pco = k > 0 ? DEALS.everCompanies[k - 1][x] : 0, pde = k > 0 ? DEALS.everDeals[k - 1][x] : 0;
+          var add = function (n, p) { return k > 0 ? " (" + (n - p ? "+" + (n - p).toLocaleString("en-US") : "~") + ")" : ""; };
+          dl.push("  " + DEALS.pipes[lv.pipe].name + " > " + lv.name + ": Companies " + co.toLocaleString("en-US") + add(co, pco) +
+                  ", Deals " + de.toLocaleString("en-US") + add(de, pde));
+        });
+        if (dl.length) lines.push("Deal flow (ever in the stage):"), dl.forEach(function (t) { lines.push(t); });
+      }
       blocks.push(lines.join("\n"));
     }
     return blocks.join("\n\n");
@@ -1125,11 +1347,13 @@ window.__fs = function (DATA) {
   }
 
   // What to copy: null = only the newest month (the default); otherwise {id, text, lo, hi} (lo null = every month).
-  var copyNow = null, copyMsg = "", copyMenu = null;
+  var copyNow = null, copyMsg = "", copyMenu = null, copyDeals = true;      // copyDeals: the Copy funnel check box "Copy with deals"
 
   /** Which months a copy choice covers, as an array of true/false per month (null = every month). */
   function copyMonths(spec) {
     var K = MONTHS.length, only = [], k;
+    // No choice made (the default): the months Dates shows when it has a range, otherwise the newest month only.
+    if (!spec && rangeNow) spec = rangeNow;
     for (k = 0; k < K; k++) only.push(spec ? (spec.lo === null ? true : monthHit(k, spec.lo, spec.hi)) : k === K - 1);
     return only;
   }
@@ -1384,6 +1608,10 @@ window.__fs = function (DATA) {
    */
   function overlayCopy() {
     var copy = svg.cloneNode(true);
+    if (DEALS && dsvg.childNodes.length) {                  // the deal flow's strip / bar, shading and counts go under the pink line
+      var under = dsvg.cloneNode(true);
+      Array.prototype.slice.call(under.childNodes).reverse().forEach(function (n) { copy.insertBefore(n, copy.firstChild); });
+    }
     copy.querySelectorAll("[data-halo]").forEach(function (e) { e.setAttribute("stroke", "#fff"); });
     return copy;
   }
@@ -1746,7 +1974,7 @@ window.__fs = function (DATA) {
       if (!d) return;
       var c = nodeColumn(d.index);
       var lv = idxKey[d.index];
-      e.style.display = DATA.dummyNodes.indexOf(d.index) !== -1 || (c !== undefined && !columnShown(c)) ||
+      e.style.display = DATA.dummyNodes.indexOf(d.index) !== -1 || (c !== undefined && !columnShown(c)) || nodeHidden(d.index) ||
                         (VAR.hideOther && lv && lv[1] === DATA.otherLevel) ? "none" : "";
     });
     gd.querySelectorAll(".sankey-link").forEach(function (e) {
@@ -1838,7 +2066,8 @@ window.__fs = function (DATA) {
   var openDD = null;                       // the menu that is open now (only one at a time)
 
   // Small line icons for the drop-down buttons (the other buttons carry theirs in page.html). They take the button's text colour.
-  var ICONS = {random: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2\" y=\"2\" width=\"12\" height=\"12\" rx=\"2.5\"/><circle cx=\"5.6\" cy=\"5.6\" r=\".7\" fill=\"currentColor\"/><circle cx=\"10.4\" cy=\"10.4\" r=\".7\" fill=\"currentColor\"/><circle cx=\"8\" cy=\"8\" r=\".7\" fill=\"currentColor\"/></svg>",
+  var ICONS = {clear: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"8\" cy=\"8\" r=\"6.2\"/><path d=\"M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4\"/></svg>",
+    random: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2\" y=\"2\" width=\"12\" height=\"12\" rx=\"2.5\"/><circle cx=\"5.6\" cy=\"5.6\" r=\".7\" fill=\"currentColor\"/><circle cx=\"10.4\" cy=\"10.4\" r=\".7\" fill=\"currentColor\"/><circle cx=\"8\" cy=\"8\" r=\".7\" fill=\"currentColor\"/></svg>",
     copy: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.5 3.5v-.2A1.3 1.3 0 0 0 9.2 2H3.8A1.3 1.3 0 0 0 2.5 3.3v6.4A1.3 1.3 0 0 0 3.8 11h.7\"/></svg>",
     dates: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2\" y=\"3.2\" width=\"12\" height=\"10.8\" rx=\"2\"/><path d=\"M2 6.8h12M5.3 1.8v2.6M10.7 1.8v2.6\"/></svg>",
     hide: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M1.2 8S3.6 3.6 8 3.6 14.8 8 14.8 8 12.4 12.4 8 12.4 1.2 8 1.2 8z\"/><circle cx=\"8\" cy=\"8\" r=\"2.1\"/></svg>",
@@ -1987,28 +2216,62 @@ window.__fs = function (DATA) {
   //   Random qualified lead  row field 17 = 1 (see is_qualified_lead_company in Python)
   var RAND = [
     { key: "random", text: "Random", pool: [],
-      title: "Pick any company on the chart, a quick way to see what a journey looks like" },
-    { key: "success", text: "Random success", pool: [],
-      title: "Pick a company that is now an Opportunity or Customer, started below MQL and passed through MQL or SQL" },
+      title: "Pick any company on the chart, chosen with equal chance, a quick way to see what a journey looks like" },
+    { key: "ascension", text: "Random ascension", pool: [],
+      title: "Pick a company that has moved up the funnel: it is in a higher stage now than the stage it started in" },
     { key: "qualified", text: "Random qualified lead", pool: [],
-      title: "Pick a company that is in MQL or SQL now and was a Subscriber or Lead before" }
+      title: "Pick a company that is in MQL or SQL now and was a Subscriber or Lead before" },
+    { key: "success", text: "Random success", pool: [],
+      title: "Pick a company that is now an Opportunity or Customer, started below MQL and passed through MQL or SQL" }
   ];
+  var RKIND = {};
+  RAND.forEach(function (k) { RKIND[k.key] = k; });
   rows.forEach(function (r, i) {
-    if (!r[6]) RAND[0].pool.push(i);        // a company that is not charted has no journey to show
-    if (r[10] === 1) RAND[1].pool.push(i);
-    if (r[17] === 1) RAND[2].pool.push(i);
+    if (!r[6]) RKIND.random.pool.push(i);        // a company that is not charted has no journey to show
+    if (r[10] === 1) RKIND.success.pool.push(i);
+    if (r[17] === 1) RKIND.qualified.pool.push(i);
+    if (!r[6] && r[4]) {                       // ascension: the stage now ranks above the first stage it had
+      var a = -1, b = -1;
+      for (var c = 0; c < r[4].length; c++) if (r[4].charAt(c) !== "-") { if (a < 0) a = lvOf(r[4].charAt(c)); b = lvOf(r[4].charAt(c)); }
+      if (a >= 0 && b !== DATA.otherLevel && rk(b) > rk(a)) RKIND.ascension.pool.push(i);
+    }
   });
+  if (DEALS) {
+    // With deals in the page, say "Company" so the buttons cannot be mistaken for the deal one, and add Random Deal
+    RKIND.random.text = "Random Company"; RKIND.ascension.text = "Random Company ascension";
+    RKIND.qualified.text = "Random Company qualified lead"; RKIND.success.text = "Random Company success";
+    var dealPool = [];
+    DEALS.deals.forEach(function (d, n) { if (rows[d[DEAL_F.company]] && !rows[d[DEAL_F.company]][6]) dealPool.push(n); });
+    RAND.splice(RAND.length - 1, 0, { key: "deal", text: "Random Deal", pool: dealPool, deal: true,
+                title: "Pick a deal at random and show the journey of its Company (the deal flow opens for it)" });
+  }
   // The button starts on Random success (falls back to Random when no company qualifies).
-  var randNow = RAND[1].pool.length ? 1 : 0;   // the kind the button picks (a number in RAND)
+  function defaultRand() { return RKIND.success.pool.length ? RAND.indexOf(RKIND.success) : 0; }
+  var randNow = defaultRand();   // the kind the button picks (a number in RAND)
+  var lastPick = {};             // the last company picked for each kind, so the same one does not come twice in a row
+
+  /** A whole number from 0 to n - 1, every value equally likely (the browser's secure random source, no modulo bias). */
+  function randomBelow(n) {
+    if (n <= 1) return 0;
+    var cr = window.crypto, limit = Math.floor(4294967296 / n) * n, buf = new Uint32Array(1);
+    if (!cr || !cr.getRandomValues) return Math.floor(Math.random() * n);
+    do { cr.getRandomValues(buf); } while (buf[0] >= limit);
+    return buf[0] % n;
+  }
 
   /** Pick a company of the chosen kind at random and show it. */
   function rollRandom() {
-    var pool = RAND[randNow].pool;
+    var kind = RAND[randNow], pool = kind.pool;
     if (!pool.length) return;
-    var i = pool[Math.floor(Math.random() * pool.length)];
+    var k = randomBelow(pool.length);
+    if (pool.length > 1 && pool[k] === lastPick[kind.key]) k = (k + 1 + randomBelow(pool.length - 1)) % pool.length;   // never the same twice in a row
+    lastPick[kind.key] = pool[k];
+    var i = pool[k];
+    if (kind.deal) i = DEALS.deals[i][DEAL_F.company];       // a deal was picked: show its company
     q.value = rows[i][0] || rows[i][1];
     matches = search(q.value).all;
-    choose(i);
+    pendingFocus = true;                                      // zoom and scroll to the company's latest stage once the page is ready
+    if (!choose(i)) { pendingFocus = false; focusSelected(); }
   }
 
   var randMenu = makeMenu(document.getElementById("randmenu"), {
@@ -2031,6 +2294,608 @@ window.__fs = function (DATA) {
       return list;
     }
   });
+
+  // ==================================================================================================================
+  // THE DEAL FLOW (only when a deals export was given: DATA.deal). The deal stages sit between Opportunity and Customer.
+  // Two kinds of page exist (Python built both): the lifecycle page, where the deal flow is CLOSED (a 15 px strip under the
+  // Customer boxes), and the page where it is OPEN (DATA.deal.open = 1: the deal stages are boxes of their own, every pipeline
+  // on a shaded background). Opening or closing swaps to the other page (the selected company stays selected).
+  // Inside an open page a single pipeline can be collapsed to a 15 px strip too, and "Gap between stages" spaces the stages;
+  // both need the boxes laid out again, which reflow() does with the same arithmetic as Python's layout_for.
+  // ==================================================================================================================
+  if (!DEALS) { var hd = document.getElementById("helpdeals"); if (hd && hd.parentNode) hd.parentNode.removeChild(hd); }
+  var LAY = DATA.lay, dealOpen = !!(DEALS && DEALS.open);
+  var DEAL_STRIP = 15, GAP_ON_PX = 16, PIPE_GAP_PX = 30;    // a collapsed pipeline's height, the gap "Gap between stages" adds, the extra gap between pipelines
+  var gapOn = carried && carried.gap !== undefined ? !!carried.gap : true;      // on at first
+  var holdClosed = !!(carried && carried.userClosed);       // the deal flow was just closed by hand: the selected company must not open it again
+  var savedCollapse = null;                                 // the collapsed pipelines before a company was selected (put back when it is cleared)
+  var collapsedPipes = {};                                  // pipeline number -> true while collapsed (open page only)
+  var autoOpened = !!(carried && carried.autoOpened);       // the page was opened by selecting a company (clearing it closes it again)
+  var autoExpanded = {};                                    // pipelines opened because the selected company has a deal there
+  var LVL = {}, PIPE_DEALS = [];                            // level id -> {pipe, kind, name, color}; pipeline -> number of deals
+  var dealBase = (DATA.hubspotBase || "").replace("/record/0-2/", "/record/0-3/");
+  if (DEALS) {
+    DEALS.levels.forEach(function (l) { LVL[l.id] = l; });
+    DEALS.pipes.forEach(function () { PIPE_DEALS.push(0); });
+    DEALS.deals.forEach(function (d) { if (d[DEAL_F.pipe] >= 0) PIPE_DEALS[d[DEAL_F.pipe]]++; });
+    if (carried && carried.collapsed && dealOpen) carried.collapsed.forEach(function (p) { collapsedPipes[p] = true; });
+    if (carried && carried.keepPipes && dealOpen) {
+      DEALS.pipes.forEach(function (p, n) { if (carried.keepPipes.indexOf(n) === -1) collapsedPipes[n] = true; });
+    }
+  }
+  var curValues = null, curKy = null;                       // the ribbon widths and scale the chart is drawn with now
+  (function () {
+    var m = DATA.scale === "fit" ? DATA.fit.base : DATA.scale;
+    if (DATA.scales[m]) { curValues = DATA.scales[m].values; curKy = DATA.scales[m].ky; }
+  })();
+  var lastLay = null;                                       // the layout last worked out: {pH, hS, slots: [{key, pipe, top, bottom}]}
+
+  /** Is any pipeline collapsed? */
+  function anyCollapsed() { for (var p in collapsedPipes) if (collapsedPipes[p]) return true; return false; }
+  /** Does the page need its own layout (instead of the ready-made one from Python)? */
+  function needReflow() { return gapOn || anyCollapsed(); }
+  /** Is a box in a collapsed pipeline? */
+  function nodeHidden(i) {
+    if (!dealOpen || !LAY) return false;
+    var l = LAY.nodeLevel[i];
+    return l >= 0 && !!LVL[l] && !!collapsedPipes[LVL[l].pipe];
+  }
+
+  /**
+   * Lay the boxes out again: the arithmetic of layout_for in sankey.py, plus the gap between stages and collapsed pipelines.
+   * @param {number[]} values The ribbon widths of the scale (core ribbons, the helper ribbon, the thin ones).
+   * @param {number} ky Pixels per unit of width (the scale's own value).
+   * @return {Object} {values, nodeY, domainTop, height, pH, hS, slots}
+   */
+  function reflow(values, ky) {
+    var L = LAY, n = L.nodeLevel.length, nCore = L.nLink0, gap = gapOn ? GAP_ON_PX : L.gap, j, x;
+    var core = values.slice(0, nCore);
+    for (j = 0; j < nCore; j++) if (nodeHidden(L.src[j]) || nodeHidden(L.dst[j])) core[j] = 1e-4;
+    var inflow = [], outflow = [], val = [];
+    for (x = 0; x < n; x++) { inflow.push(0); outflow.push(0); }
+    for (j = 0; j < nCore; j++) { outflow[L.src[j]] += core[j]; inflow[L.dst[j]] += core[j]; }
+    for (x = 0; x < n; x++) val.push(Math.max(inflow[x], outflow[x]));
+    // band heights: the tallest box of each stage (deal stages never thinner than minBand); a collapsed pipeline is one strip
+    var bandH = {}, present = {};
+    for (x = 0; x < L.nReal; x++) {
+      var lv = L.nodeLevel[x];
+      if (lv < 0) continue;
+      present[lv] = true;
+      if (nodeHidden(x)) continue;
+      bandH[lv] = Math.max(bandH[lv] || 0, val[x] * ky);
+    }
+    if (L.minBand) for (var b in bandH) if (+b >= L.minBand[0]) bandH[b] = Math.max(bandH[b], L.minBand[1]);
+    var order = Object.keys(present).map(Number).sort(function (a, c) { return rk(c) - rk(a); });
+    var slots = [], slotOf = {}, cursor = L.edgePad, doneStrip = {}, prevGrp = null;
+    order.forEach(function (lv) {
+      var hidden = dealOpen && LVL[lv] && collapsedPipes[LVL[lv].pipe], key, h;
+      var grp = LVL[lv] ? "p" + LVL[lv].pipe : "l";
+      if (gapOn && prevGrp !== null && grp !== prevGrp && (grp !== "l" || prevGrp !== "l")) cursor += PIPE_GAP_PX;     // more room between pipelines
+      prevGrp = grp;
+      if (hidden) {
+        key = "p" + LVL[lv].pipe;
+        if (doneStrip[key]) { slotOf[lv] = doneStrip[key]; return; }
+        h = DEAL_STRIP;
+      } else { key = "l" + lv; h = bandH[lv] || 0; }
+      var slot = { key: key, pipe: hidden ? LVL[lv].pipe : -1, level: hidden ? -1 : lv, top: cursor, bottom: cursor + h };
+      slots.push(slot);
+      slotOf[lv] = slot;
+      if (hidden) doneStrip[key] = slot;
+      cursor += h + gap;
+      if (L.stripBelow !== null && L.stripBelow !== undefined && lv === L.stripBelow) cursor += L.stripPx;
+    });
+    var hS = cursor - gap + L.edgePad;
+    var colS = {}, colN = {};
+    for (x = 0; x < L.nReal; x++) { colS[L.nodeCol[x]] = (colS[L.nodeCol[x]] || 0) + val[x]; colN[L.nodeCol[x]] = (colN[L.nodeCol[x]] || 0) + 1; }
+    var need = 0;
+    for (var c in colN) need = Math.max(need, ky * colS[c] + L.pad * colN[c]);
+    hS = Math.max(hS, need + 1);
+    var D = 0;
+    if (L.useDummy) D = Math.max(0, Math.min((hS - L.pad * colN[0]) / ky - colS[0], hS / ky));
+    var pH = Math.ceil(hS + L.hdrGap), center = [];
+    for (x = 0; x < L.nReal; x++) {
+      var l2 = L.nodeLevel[x];
+      if (l2 < 0) { center.push(hS / 2); continue; }
+      var sl = slotOf[l2];
+      center.push(nodeHidden(x) ? (sl.top + sl.bottom) / 2 : sl.bottom - val[x] * ky / 2);
+    }
+    if (L.pre >= 0) {
+      var wsum = 0, csum = 0;
+      for (j = 0; j < nCore; j++) {
+        if (L.src[j] === L.pre && L.nodeLevel[L.dst[j]] >= 0) {
+          var s2 = slotOf[L.nodeLevel[L.dst[j]]];
+          wsum += core[j]; csum += core[j] * (s2.top + s2.bottom) / 2;
+        }
+      }
+      if (wsum) center[L.pre] = csum / wsum;
+    }
+    var nodeY = center.map(function (c2) { return Math.min(Math.max(c2 / hS, 0.001), 0.999); });
+    for (x = L.nReal; x < n; x++) nodeY.push(0.5);
+    var out = core.slice();
+    if (L.useDummy) { out.push(D); for (j = 0; j < L.nThin; j++) out.push(1e-4); }
+    return { ky: ky, base: values, values: out, nodeY: nodeY, domainTop: hS / pH, height: pH + L.marginT + L.marginB, pH: pH, hS: hS, slots: slots };
+  }
+
+  /** The layout for a ribbon scale in the state the page is in (gap, collapsed pipelines), or null to use Python's ready-made one. */
+  function ownPack(mode) {
+    if (!LAY) return null;
+    var F = DATA.fit, base = mode === "fit" ? DATA.scales[F.base] : DATA.scales[mode];
+    if (!base) return null;
+    if (mode !== "fit") return reflow(base.values, base.ky);
+    // Fit: the largest scale whose chart is not taller than the window (the chart height only grows with the scale)
+    var avail = scroller.clientHeight / zoom, lo = 0.02, hi = 4000, best = null, t, r;
+    for (t = 0; t < 30; t++) {
+      var mid = Math.sqrt(lo * hi);
+      r = reflow(base.values, mid);
+      if (r.height <= avail) { lo = mid; best = r; } else hi = mid;
+    }
+    return best || reflow(base.values, lo);
+  }
+
+  /** The box colors and texts when some boxes are not shown (a hidden month, Hide Other, a collapsed pipeline). */
+  function nodeStyle() {
+    captureNodes();
+    var nc = nodeColor0.slice(), nl = nodeLabel0.slice();
+    for (var i = 0; i < nc.length; i++) {
+      var col = nodeColumn(i), lv = idxKey[i];
+      if (col === undefined) continue;
+      if (!columnShown(col) || (VAR.hideOther && lv && lv[1] === DATA.otherLevel) || nodeHidden(i)) { nc[i] = "rgba(0,0,0,0)"; nl[i] = ""; }
+    }
+    return { "node.color": [nc], "node.label": [nl] };
+  }
+
+  /** Draw the chart again after the gap or a pipeline changed. */
+  function relayoutDeals() {
+    var done = setScale(scaleNow);
+    return done;
+  }
+
+  // --- the overlay: the closed strip, the bar of the open deal flow, the shaded pipelines ---------------------------------
+  var dsvg = mk("svg", { id: "dov" });
+  dsvg.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;overflow:visible";
+  svg.parentNode.insertBefore(dsvg, svg);
+
+  /** Make a text element (SVG). */
+  function stext(x, y, text, attrs) {
+    var t = mk("text", attrs || {});
+    t.setAttribute("font-family", "Arial, sans-serif");
+    t.setAttribute("x", x); t.setAttribute("y", y);
+    t.textContent = text;
+    return t;
+  }
+
+  /** The pixel rows of the sankey inside the chart (from the layout last worked out). */
+  function sankeyTop() { return LAY.marginT + (lastLay.pH - lastLay.hS); }
+
+  /**
+   * Draw the deal flow's furniture over the chart: in the closed page the 15 px strip with its open arrow and the deal counts; in
+   * the open page the bar with its close arrow, the deal counts, and for every pipeline its shading, name and arrow.
+   */
+  function drawDeals() {
+    dsvg.innerHTML = "";
+    if (!DEALS || !LAY || !gd._fullLayout) return;
+    var W = wrap.offsetWidth, H = wrap.offsetHeight, size = gd._fullLayout._size;
+    dsvg.setAttribute("width", W); dsvg.setAttribute("height", H);
+    lastLay = reflow(curValues, curKy);
+    var top = sankeyTop(), sl, colC = {}, boxes = nodeBoxes();
+    for (var idx in boxes) { var kl = idxKey[idx]; if (kl) colC[kl[0]] = (boxes[idx].l + boxes[idx].r) / 2; }
+    var strokeCol = dark ? "#8fd6d2" : "#0f766e", txt = dark ? "#d6dce6" : "#12313a";
+    var x0 = 4, x1 = W - 4, k, i2, sx = scroller.scrollLeft / zoom;      // sx: the buttons and names stay at the left edge of what is seen
+    // where the strip / bar goes: right under the Customer band
+    var custSlot = null;
+    lastLay.slots.forEach(function (s) { if (s.level === LAY.stripBelow) custSlot = s; });
+    if (!custSlot) return;
+    var by = top + custSlot.bottom + (gapOn ? GAP_ON_PX : LAY.gap) + 16, bw = 0;      // 16 px of room between Customer and the bar
+    for (var bi in boxes) { if (idxKey[bi]) { bw = boxes[bi].r - boxes[bi].l; break; } }
+    function counts(y, lines) {
+      for (k = 0; k < MONTHS.length; k++) {
+        if (colC[k] === undefined || !columnShown(k + colOffset)) continue;
+        var c = DEALS.counts[k], parts = ["+" + c[0].toLocaleString("en-US") + " new deals", c[1].toLocaleString("en-US") + " carried over",
+                                          c[2].toLocaleString("en-US") + " total deals"];
+        if (lines === 1) {
+          dsvg.appendChild(stext(colC[k], y, "+" + c[0] + " new, " + c[1] + " carried, " + c[2] + " total deals",
+                                 { "text-anchor": "middle", "font-size": 9, fill: txt }));
+        } else {
+          parts.forEach(function (p, n) { dsvg.appendChild(stext(colC[k], y + n * 12, p, { "text-anchor": "middle", "font-size": 10.5, fill: txt })); });
+        }
+      }
+    }
+    function button(x, y, w, label, onClick, title) {
+      var g = mk("g", { style: "pointer-events:auto;cursor:pointer" });
+      g.appendChild(mk("rect", { x: x, y: y, width: w, height: DEAL_STRIP, rx: 3, fill: dark ? "#16373a" : "#e3f4f2", stroke: strokeCol, "stroke-width": 1 }));
+      g.appendChild(stext(x + 5, y + 11, label, { "font-size": 10, "font-weight": "bold", fill: txt }));
+      var tt = mk("title", {}); tt.textContent = title; g.appendChild(tt);
+      g.addEventListener("click", function (ev) { ev.stopPropagation(); onClick(); });
+      dsvg.appendChild(g);
+    }
+    function bar(y, label, onClick, title) {
+      var r = mk("rect", { x: x0, y: y, width: x1 - x0, height: DEAL_STRIP, rx: 3, fill: dark ? "rgba(15,118,110,0.25)" : "rgba(15,118,110,0.14)",
+                           stroke: strokeCol, "stroke-width": 1, "stroke-dasharray": dealOpen ? "" : "4 3" });
+      dsvg.appendChild(r);
+      button(x0 + sx, y, 128, label, onClick, title);
+    }
+    if (!dealOpen) {
+      // closed: only the button, and a 5 px dot in every month as wide as the boxes, so the ribbons keep their rhythm
+      for (k = 0; k < MONTHS.length; k++) {
+        if (colC[k] === undefined || !columnShown(k + colOffset)) continue;
+        dsvg.appendChild(mk("rect", { x: colC[k] - bw / 2, y: by + (DEAL_STRIP - 5) / 2, width: bw, height: 5, rx: 2.5, fill: strokeCol, "fill-opacity": 0.85 }));
+      }
+      button(x0 + sx, by, 128, "▼ Open deal flow", function () { toggleDealFlow(); },
+             "Open the deal flow: the deal stages between Opportunity and Customer");
+      return;
+    }
+    bar(by, "▲ Close deal flow", function () { toggleDealFlow(); }, "Close the deal flow again");
+    counts(by + 27, 3);
+    // the shaded background of every pipeline: from its highest band to its lowest
+    DEALS.pipes.forEach(function (pp, p) {
+      var t = Infinity, b = -Infinity, strip = null;
+      lastLay.slots.forEach(function (s) {
+        if (s.pipe === p) { strip = s; t = Math.min(t, s.top); b = Math.max(b, s.bottom); }
+        else if (s.level >= 0 && LVL[s.level] && LVL[s.level].pipe === p) { t = Math.min(t, s.top); b = Math.max(b, s.bottom); }
+      });
+      if (!isFinite(t)) return;
+      var col = pp.color, y0 = top + t - 2, hh = b - t + 4;
+      dsvg.appendChild(mk("rect", { x: 2, y: y0, width: W - 4, height: hh, rx: 4, fill: col, "fill-opacity": dark ? 0.16 : 0.09,
+                                    stroke: col, "stroke-opacity": 0.5, "stroke-width": 1 }));
+      var open = !collapsedPipes[p], g = mk("g", { style: "pointer-events:auto;cursor:pointer" });
+      var words = pp.name.split(" "), lines = [], cur = "";
+      if (open) {
+        words.forEach(function (w) { if ((cur + " " + w).trim().length > 17 && cur) { lines.push(cur); cur = w; } else cur = (cur + " " + w).trim(); });
+        lines.push(cur);
+      } else {
+        lines.push(pp.name.length > 18 ? pp.name.slice(0, 17) + "..." : pp.name);       // a collapsed pipeline is only 15 px high: one short line
+      }
+      g.appendChild(mk("rect", { x: 5 + sx, y: y0 + 2, width: 118, height: open ? Math.min(hh - 4, 16 + 12 * lines.length) : Math.max(8, hh - 4), rx: 3, fill: dark ? "#10161c" : "#ffffff",
+                                 "fill-opacity": 0.9, stroke: col, "stroke-width": 1 }));
+      g.appendChild(stext(10 + sx, y0 + 14, (open ? "▾ " : "▸ ") + lines[0], { "font-size": 10.5, "font-weight": "bold", fill: col }));
+      for (i2 = 1; i2 < lines.length; i2++) g.appendChild(stext(10 + sx, y0 + 14 + 12 * i2, lines[i2], { "font-size": 10.5, "font-weight": "bold", fill: col }));
+      if (!open) {
+        g.appendChild(stext(130 + sx, y0 + 12, PIPE_DEALS[p].toLocaleString("en-US") + " deals, collapsed. Click to open.", { "font-size": 10, fill: txt }));
+      }
+      var tt2 = mk("title", {}); tt2.textContent = (open ? "Collapse " : "Open ") + "the deal pipeline " + pp.name; g.appendChild(tt2);
+      g.addEventListener("click", function (ev) { ev.stopPropagation(); togglePipe(p); });
+      dsvg.appendChild(g);
+    });
+  }
+
+  var dealFrame = 0;
+  scroller.addEventListener("scroll", function () {
+    if (!DEALS || dealFrame) return;
+    dealFrame = requestAnimationFrame(function () { dealFrame = 0; drawDeals(); });
+  });
+
+  /** Open or close the whole deal flow (swaps to the other page). */
+  function openDealFlow(on, extra) {
+    if (!!on === dealOpen) return;
+    switchVersion({ dealsOpen: on ? 1 : 0 }, undefined, extra || { autoOpened: false, userClosed: !on });
+  }
+
+  /** The button (on the chart and beside Minimize details): open the deal flow, or close it; a selected company keeps its own pipelines. */
+  function toggleDealFlow() {
+    if (dealOpen) { openDealFlow(false, { autoOpened: false, userClosed: true }); return; }
+    var mine = current !== null && !rows[current][6] && companyDeals(current).length ? companyPipes(current) : null;
+    openDealFlow(true, { autoOpened: false, keepPipes: mine });
+  }
+
+  /** Collapse or open one pipeline (open page only). */
+  function togglePipe(p) {
+    collapsedPipes[p] = !collapsedPipes[p];
+    delete autoExpanded[p];
+    relayoutDeals();
+    hideMenu.refresh();
+  }
+
+  /** The pipelines the deals of a company are in (pipeline numbers). */
+  function companyPipes(i) {
+    var out = [];
+    (rows[i][18] || []).forEach(function (n) {
+      var p = DEALS.deals[n][DEAL_F.pipe];
+      if (p >= 0 && out.indexOf(p) === -1) out.push(p);
+    });
+    return out;
+  }
+
+  /** The deal the pink line follows in the last month (the first deal, unless it closed lost: then the one furthest up, else the first). */
+  function pinkDeal(i) {
+    var ns = companyDeals(i), K = MONTHS.length - 1;
+    if (!ns.length) return -1;
+    var here = ns.filter(function (n) { return DEALS.deals[n][DEAL_F.pos][K] >= 0; });
+    if (!here.length) here = ns;
+    var kindAt = function (n) { var l = LVL[DEALS.deals[n][DEAL_F.pos][K]]; return l ? l.kind : "open"; };
+    if (kindAt(here[0]) !== "lost") return here[0];
+    var best = -1;
+    here.forEach(function (n) {
+      if (kindAt(n) === "open" && (best < 0 || rk(DEALS.deals[n][DEAL_F.pos][K]) > rk(DEALS.deals[best][DEAL_F.pos][K]))) best = n;
+    });
+    return best >= 0 ? best : here[0];
+  }
+
+  /** The numbers (in DEALS.deals) of a company's deals, oldest first. */
+  function companyDeals(i) { return DEALS ? (rows[i][18] || []) : []; }
+
+  /** A company was selected: open the deal flow (closed page) or open just its pipelines (open page). */
+  function dealSelect(i) {
+    if (!DEALS) return false;
+    if (rows[i][6] || !companyDeals(i).length) {             // no deal, no deal stage: the deal flow closes
+      if (!dealOpen) return false;
+      current = i;
+      switchVersion({ dealsOpen: 0 }, undefined, { autoOpened: false, userClosed: true });
+      return true;
+    }
+    if (!dealOpen) {
+      if (holdClosed) return false;                          // it was just closed by hand: stay closed
+      current = i;
+      autoOpened = true;
+      switchVersion({ dealsOpen: 1 }, undefined, { autoOpened: true, keepPipes: companyPipes(i) });
+      return true;
+    }
+    // open: only the pipelines the company's deals passed through stay open
+    var pipes = companyPipes(i), changed = false;
+    if (savedCollapse === null) savedCollapse = JSON.parse(JSON.stringify(collapsedPipes));
+    DEALS.pipes.forEach(function (pp, p) {
+      var want = pipes.indexOf(p) === -1;
+      if (!!collapsedPipes[p] !== want) { collapsedPipes[p] = want; changed = true; }
+    });
+    autoExpanded = {};
+    if (changed) relayoutDeals();
+    return false;
+  }
+
+  /** The selection was cleared: close what the selection opened. */
+  function dealClear() {
+    if (!DEALS) return;
+    if (dealOpen && autoOpened) { autoOpened = false; switchVersion({ dealsOpen: 0 }, undefined, { autoOpened: false, noSelect: true }); return; }
+    var changed = false;
+    for (var p in autoExpanded) { collapsedPipes[p] = true; changed = true; }
+    autoExpanded = {};
+    if (savedCollapse !== null) { collapsedPipes = savedCollapse; savedCollapse = null; changed = true; }
+    if (changed) { relayoutDeals(); hideMenu.refresh(); }
+  }
+
+  // --- the links: every link opens in a background tab, so this page stays in front ---------------------------------------
+  /**
+   * Open a web address in a tab behind this one (a ctrl+click on a link, which the browser opens in the background).
+   * @param {string} url The address.
+   */
+  function openBackground(url) {
+    var a = document.createElement("a");
+    a.href = url; a.rel = "noopener noreferrer"; a.target = "_blank";
+    var ev = new MouseEvent("click", { bubbles: false, cancelable: true, view: window, ctrlKey: true, metaKey: true });
+    ev.__bg = true;
+    var ok = a.dispatchEvent(ev);
+    if (ok === false) return;
+    try { var w = window.open(url, "_blank", "noopener"); if (w) w.blur(); window.focus(); } catch (e) { /* the browser said no */ }
+  }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest("a[target='_blank']") : null;
+    if (!a || ev.__bg || !/^https?:/i.test(a.href)) return;
+    ev.preventDefault();
+    openBackground(a.href);
+  }, true);
+
+  /** Make a link element (HubSpot or the web): it opens behind this page. */
+  function mkLink(text, href, title, cls) {
+    var a = el("a", cls || "", text);
+    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+    if (title) a.title = title;
+    return a;
+  }
+
+  /** The text of the "Lead status" and "# Deals" company details of a row ("" when unknown). */
+  function detailText(r, label) {
+    var f = DATA.detailLabels.indexOf(label), d = r[12];
+    if (f < 0 || !d) return "";
+    for (var k = 0; k + 1 < d.length; k += 2) if (d[k] === f) { var v = d[k + 1]; return typeof v === "number" ? DATA.strs[v] : v; }
+    return "";
+  }
+
+  /** One line about a deal for the company panel and the lists. */
+  function dealSummary(n) {
+    var d = DEALS.deals[n], lv = LVL[d[DEAL_F.stage]];
+    var bits = [DEALS.pipes[d[DEAL_F.pipe]] ? DEALS.pipes[d[DEAL_F.pipe]].name : "No pipeline", lv ? lv.name : "?"];
+    if (d[DEAL_F.amount]) bits.push("Amount " + d[DEAL_F.amount]);
+    if (d[DEAL_F.owner]) bits.push(d[DEAL_F.owner]);
+    bits.push("created " + dayText(d[DEAL_F.created]));
+    if (d[DEAL_F.closed] >= 0) bits.push((d[DEAL_F.kind] === "won" ? "closed won " : "closed lost ") + dayText(d[DEAL_F.closed]));
+    if (d[DEAL_F.quiet]) bits.push("no sales activity, next step or future date");
+    return bits.join(" | ");
+  }
+
+  /** The teal dot: a deal that is open and has no sales activity, no next step and no future date. */
+  function quietDot() {
+    var s = el("span", "tealdot", "•");
+    s.title = "This deal has no sales activity, no next step and no future date";
+    return s;
+  }
+
+  // --- the popup's two lists: companies (Logos) and deals --------------------------------------------------------------------
+  var kindBox = document.getElementById("mkind"), kindCo = null, kindDeal = null;
+  var dealView = false, dealStageKl = null, dealGroups = { now: [], ever: [], fresh: [] };
+  var dealHi = true, dealLo = true, dealChecks = document.getElementById("mdealchecks"), dealBoxes = {};
+  if (DEALS && dealChecks) {                                 // Now Higher / Now Lower for the Deal list: deals now above or below this stage
+    [["hi", "Now Higher", "Keep deals whose current stage is higher than the stage you clicked"],
+     ["lo", "Now Lower", "Keep deals whose current stage is lower than the stage you clicked"]].forEach(function (g) {
+      var lab = el("label", "nowbox"), box = document.createElement("input");
+      box.type = "checkbox"; box.checked = true;
+      box.addEventListener("change", function () { if (g[0] === "hi") dealHi = box.checked; else dealLo = box.checked; renderModal(); });
+      lab.appendChild(box); lab.appendChild(document.createTextNode(" " + g[1])); lab.title = g[2];
+      dealChecks.appendChild(lab);
+      dealBoxes[g[0]] = box;
+    });
+  }
+
+  /** Show the Company list's boxes (Now ..., Select All / None) or the Deal list's two boxes in the "Show only" row. */
+  function showChecksFor(deals) {
+    document.getElementById("mchecks").style.display = deals ? "none" : "";
+    document.getElementById("mall").style.display = deals ? "none" : "";
+    document.getElementById("mnone").style.display = deals ? "none" : "";
+    if (dealChecks) dealChecks.style.display = deals ? "contents" : "none";
+  }
+  if (DEALS && kindBox) {
+    kindCo = el("button", "mmode on", "Company list");
+    kindDeal = el("button", "mmode", "Deal list");
+    kindCo.title = "List the companies that have a deal in this stage (the Logos number)";
+    kindDeal.title = "List the deals in this stage (the Deals number)";
+    kindBox.appendChild(kindCo); kindBox.appendChild(kindDeal);
+    kindCo.addEventListener("click", function () { setDealView(false); });
+    kindDeal.addEventListener("click", function () { setDealView(true); });
+  }
+
+  /** Is level lv a deal stage? */
+  function isDealLevel(lv) { return !!LVL[lv]; }
+  var popKl = null;                                          // [month column, level] of the open stage popup (null for other popups)
+
+  /** Reset (or set up) the popup's Company list / Deal list switch for the popup that is about to open. */
+  function prepareKind(kl) {
+    popKl = kl;
+    if (!DEALS || !kindBox) return;
+    var isD = !!kl && isDealLevel(kl[1]);
+    kindBox.style.display = isD ? "flex" : "none";
+    dealStageKl = isD ? kl : null;
+    dealView = false;
+    kindCo.className = "mmode on"; kindDeal.className = "mmode";
+    document.getElementById("mshow").style.display = "";
+    showChecksFor(false);
+    dealHi = dealLo = true;
+    if (dealBoxes.hi) { dealBoxes.hi.checked = true; dealBoxes.lo.checked = true; }
+    mshort.style.display = "";
+    mfilter.placeholder = "Filter these companies by name or domain";
+    sortBtns.high.title = "By the highest stage the company has reached by the end of this month";
+    sortBtns.name.title = "Alphabetically company name";
+    sortBtns.created.title = "By the date the company was created";
+    sortBtns.entered.title = "By the date the company entered this stage";
+  }
+
+  /** Does company i have a deal in this stage box (month, level) that is open with nothing planned? */
+  function quietIn(i, kl) {
+    if (!DEALS || !isDealLevel(kl[1])) return false;
+    return companyDeals(i).some(function (n) {
+      var d = DEALS.deals[n];
+      return d[DEAL_F.pos][kl[0]] === kl[1] && d[DEAL_F.quiet] && d[DEAL_F.kind] === "open";
+    });
+  }
+
+  /** Switch the open popup between its company list and its deal list. */
+  function setDealView(on) {
+    dealView = on;
+    kindCo.className = "mmode" + (on ? "" : " on");
+    kindDeal.className = "mmode" + (on ? " on" : "");
+    showChecksFor(on);
+    sortBtns.high.title = on ? "By the highest stage the deal has reached by the end of this month" : "By the highest stage the company has reached by the end of this month";
+    mshort.style.display = on ? "none" : "";
+    mfilter.placeholder = on ? "Filter these deals by deal name, company or owner" : "Filter these companies by name or domain";
+    if (on && popMode === "short") popMode = "now";
+    sortBtns.name.title = on ? "Alphabetically by deal name" : "Alphabetically company name";
+    sortBtns.created.title = on ? "By the date the deal was created" : "By the date the company was created";
+    sortBtns.entered.title = on ? "By the date the deal entered this stage" : "By the date the company entered this stage";
+    if (on) {
+      var kl = dealStageKl, lv = kl[1], monthEnd = DATA.monthEndDays[kl[0]];
+      dealGroups = { now: [], ever: [], fresh: [] };
+      var monthStart = DATA.monthStartDays[kl[0]];
+      DEALS.deals.forEach(function (d, n) {
+        if (d[DEAL_F.pos][kl[0]] === lv) dealGroups.now.push(n);
+        var e = d[DEAL_F.entries], isNew = false, was = false;
+        for (var p = 0; p + 1 < e.length; p += 2) {
+          if (e[p] !== lv || e[p + 1] > monthEnd) continue;
+          was = true;
+          if (e[p + 1] >= monthStart) isNew = true;
+        }
+        if (was) dealGroups.ever.push(n);
+        if (isNew) dealGroups.fresh.push(n);
+      });
+      mnow.textContent = "In the stage at month end (" + dealGroups.now.length.toLocaleString() + " deals)";
+      mever.textContent = "Ever been in the stage (" + dealGroups.ever.length.toLocaleString() + " deals)";
+      mnew.textContent = "New this month (" + dealGroups.fresh.length.toLocaleString() + " deals)";
+    } else {
+      mnow.textContent = "In the stage at month end (" + membersNow.length.toLocaleString() + ")";
+      mever.textContent = "Ever been in the stage (" + membersEver.length.toLocaleString() + ")";
+      mnew.textContent = "New this month (" + membersNew.length.toLocaleString() + ")";
+    }
+    setMode(popMode);
+  }
+
+  /** The day deal n entered level lv (its first entry), or 0. */
+  function dealEntered(n, lv) {
+    var e = DEALS.deals[n][DEAL_F.entries];
+    for (var p = 0; p + 1 < e.length; p += 2) if (e[p] === lv) return e[p + 1];
+    return 0;
+  }
+
+  /** Redraw the popup list as a list of deals. */
+  function renderDeals() {
+    var list = popMode === "ever" ? dealGroups.ever : popMode === "new" ? dealGroups.fresh : dealGroups.now, t = mfilter.value.trim().toLowerCase(), lv = dealStageKl[1];
+    var rkHere = rk(lv), monthEndD = DATA.monthEndDays[dealStageKl[0]];
+    // the highest stage the deal had reached by the end of the month shown
+    var highOf = function (n) {
+      var e = DEALS.deals[n][DEAL_F.entries], top = rkHere;
+      for (var p = 0; p + 1 < e.length; p += 2) if (e[p + 1] <= monthEndD && rk(e[p]) > top) top = rk(e[p]);
+      return top;
+    };
+    var nameOf = function (n) { return DEALS.deals[n][DEAL_F.name].toLowerCase(); };
+    var coOf = function (n) { var c = DEALS.deals[n][DEAL_F.company]; return rows[c] ? (rows[c][0] || rows[c][1]).toLowerCase() : ""; };
+    var shown = list.filter(function (n) {
+      var d = DEALS.deals[n], now = rk(d[DEAL_F.stage]);
+      if ((now > rkHere && !dealHi) || (now < rkHere && !dealLo)) return false;     // Now Higher / Now Lower
+      return !t || nameOf(n).indexOf(t) !== -1 || coOf(n).indexOf(t) !== -1 || String(d[DEAL_F.owner]).toLowerCase().indexOf(t) !== -1;
+    });
+    var key = sortBy, up = sortAsc;
+    shown.sort(function (a, b) {
+      var c = 0;
+      if (key === "created") c = DEALS.deals[a][DEAL_F.created] - DEALS.deals[b][DEAL_F.created];
+      else if (key === "entered") c = dealEntered(a, lv) - dealEntered(b, lv);
+      else if (key === "high") c = highOf(a) - highOf(b);
+      else c = nameOf(a) < nameOf(b) ? -1 : nameOf(a) > nameOf(b) ? 1 : 0;
+      return c ? (up ? c : -c) : a - b;
+    });
+    mlist.innerHTML = "";
+    shown.slice(0, SHOW_MAX).forEach(function (n) {
+      var d = DEALS.deals[n], row = el("div", "mrow"), c = d[DEAL_F.company], r = rows[c];
+      var nm = d[DEAL_F.name] || "(no name)";
+      row.appendChild(dealBase && d[DEAL_F.id] ? mkLink(nm, dealBase + encodeURIComponent(d[DEAL_F.id]), "Open this deal in HubSpot", "dealname") : el("b", "", nm));
+      var ent = dealEntered(n, lv), fresh = ent >= DATA.monthStartDays[dealStageKl[0]] && ent <= DATA.monthEndDays[dealStageKl[0]];
+      if (fresh) row.appendChild(el("span", "new", "*"));
+      if (d[DEAL_F.quiet] && d[DEAL_F.kind] === "open") row.appendChild(quietDot());
+      row.appendChild(el("span", "sub", "   Company: " + (r ? (r[0] || r[1] || "(no name)") : "?") + "   |   " + dealSummary(n) +
+                                        (ent ? "   |   entered this stage " + dayText(ent) : "")));
+      row.addEventListener("click", function (ev) {
+        if (ev.target.closest && ev.target.closest("a")) return;
+        if (!r) return;
+        mbg.style.display = "none"; q.value = r[0] || r[1]; matches = search(q.value).all; choose(c);
+      });
+      mlist.appendChild(row);
+    });
+    mcount.textContent = shown.length.toLocaleString() + " of " + list.length.toLocaleString() + " deals" +
+      (shown.length > SHOW_MAX ? " (showing the first " + SHOW_MAX + ", type to narrow)" : "") +
+      (popMode === "ever" ? ", including ones that have since moved on" : "") +
+      (popMode === "new" ? ", entered this stage during this month (some may have moved on)" : "") + ". Click a deal row to see its Company's journey.";
+    mcount.appendChild(document.createTextNode("  "));
+    mcount.appendChild(el("span", "new", "*"));
+    mcount.appendChild(document.createTextNode(" = entered this stage during this month.  "));
+    mcount.appendChild(quietDot());
+    mcount.appendChild(document.createTextNode(" = open deal with no sales activity, next step or future date."));
+  }
+
+  // the Show/Hide items of the deal flow
+  var DEAL_MENU_ITEMS = function () {
+    if (!DEALS) return [];
+    var items = [{ sep: true }];
+    items.push({ text: "Deal flow: " + (dealOpen ? "open" : "closed"), checked: dealOpen, keepOpen: false,
+                 title: dealOpen ? "Close the deal flow (a 15 px strip between Opportunity and Customer)" : "Open the deal flow: the deal stages between Opportunity and Customer",
+                 run: function () { openDealFlow(!dealOpen); } });
+    DEALS.pipes.forEach(function (p, n) {
+      items.push({ text: "Deal pipeline: " + p.name, checked: dealOpen && !collapsedPipes[n], disabled: !dealOpen,
+                   title: dealOpen ? "Open or collapse this deal pipeline" : "Open the deal flow first", keepOpen: true,
+                   run: function () { togglePipe(n); } });
+    });
+    return items;
+  };
+
+  // A test page may ask for a peek inside (it sets window.__funnelTest before the page opens); nothing else uses this.
+  if (typeof window.__funnelTest === "function") {
+    window.__funnelTest({ reflow: reflow, choose: choose, clearAll: clearAll, togglePipe: togglePipe, openStage: openStage, rows: rows,
+                          setGap: function (on) { gapOn = on; return relayoutDeals(); }, state: function () { return { scaleNow: scaleNow, dealOpen: dealOpen, collapsed: collapsedPipes, curKy: curKy }; },
+                          curValues: function () { return curValues; }, gd: gd, boxes: nodeBoxes, drawDeals: drawDeals, setDealView: setDealView, pinkDeal: pinkDeal });
+  }
 
   // --- The Ribbon width menu ---------------------------------------------------------------------------------------
   // Swaps in the layout Python worked out for the chosen scale (box positions, ribbon widths, chart height).
@@ -2055,6 +2920,7 @@ window.__fs = function (DATA) {
    * first) that is not taller than the visible chart box (seen at the zoom, so a zoomed chart fits as well).
    * @return {Object|null} {values, nodeY, domainTop, height} like a normal scale, or null when there are none.
    */
+  var nodeStyleDirty = false;
   function fitPack() {
     var F = DATA.fit, base = DATA.scales && F && DATA.scales[F.base];
     if (!base || !F.packs || !F.packs.length) return null;
@@ -2062,7 +2928,7 @@ window.__fs = function (DATA) {
     F.packs.forEach(function (p) { if (p.height <= avail) pick = p; });
     var values = base.values.slice();
     if (F.dIndex >= 0) values[F.dIndex] = pick.D;     // only the helper ribbon's width differs from the base scale
-    return { values: values, nodeY: pick.nodeY, domainTop: pick.domainTop, height: pick.height };
+    return { values: values, nodeY: pick.nodeY, domainTop: pick.domainTop, height: pick.height, ky: pick.ky };
   }
 
   /**
@@ -2070,14 +2936,19 @@ window.__fs = function (DATA) {
    * @param {string} mode "log", "ln", "cbrt", "sqrt", "none" or "fit".
    */
   function setScale(mode) {
-    var pk = mode === "fit" ? fitPack() : DATA.scales && DATA.scales[mode];
+    var own = needReflow() ? ownPack(mode) : null;           // gap between stages or a collapsed pipeline: laid out here
+    var pk = own || (mode === "fit" ? fitPack() : DATA.scales && DATA.scales[mode]);
     if (!pk) return;
     scaleNow = mode;
+    if (own) { curValues = own.base; curKy = own.ky; }
+    else if (mode === "fit") { curValues = DATA.scales[DATA.fit.base].values; curKy = pk.ky; }
+    else { curValues = pk.values; curKy = pk.ky; }
     scaleMenu.refresh();
     plotBox.style.height = pk.height + "px";
     // The page redraws and its "afterplot" handler re-places the month names and the highlight.
-    var done = Plotly.update(gd, { "link.value": [pk.values], "node.y": [pk.nodeY], "domain.y": [[0, pk.domainTop]] },
-                  { height: pk.height }, [0]);
+    var upd = { "link.value": [pk.values], "node.y": [pk.nodeY], "domain.y": [[0, pk.domainTop]] };
+    if (LAY && (own || nodeStyleDirty)) { var st = nodeStyle(); upd["node.color"] = st["node.color"]; upd["node.label"] = st["node.label"]; nodeStyleDirty = !!own; }
+    var done = Plotly.update(gd, upd, { height: pk.height }, [0]);
     syncZoomBox();
     showCompass();
     return done;
@@ -2087,6 +2958,7 @@ window.__fs = function (DATA) {
   function refit() {
     if (scaleNow !== "fit" || snapBusy) return;       // not while a picture is being made: the chart must hold still
     var pk = fitPack();
+    if (needReflow()) { var own = ownPack("fit"); if (own && own.height !== parseFloat(plotBox.style.height)) setScale("fit"); return; }
     if (pk && pk.height !== parseFloat(plotBox.style.height)) setScale("fit");
   }
 
@@ -2128,7 +3000,8 @@ window.__fs = function (DATA) {
   /** How many Show/Hide choices are on now (a hidden kind of ribbon, Other or Pre hidden, the excluded left out). */
   function hiddenCount() {
     return (hid.down ? 1 : 0) + (hid.lateral ? 1 : 0) + (hid.skip ? 1 : 0) + (VAR.hideOther ? 1 : 0) +
-           (VAR.hidePre ? 1 : 0) + (DIMS.excluded && !VAR.showExcluded ? 1 : 0) + (VAR.only ? 1 : 0);
+           (VAR.hidePre ? 1 : 0) + (DIMS.excluded && !VAR.showExcluded ? 1 : 0) + (VAR.only ? 1 : 0) +
+           (DEALS && DEALS.orphans && !VAR.orphans ? 1 : 0);
   }
 
   /**
@@ -2138,18 +3011,37 @@ window.__fs = function (DATA) {
    * @param {Object} change The flags to change: any of hidePre, hideOther, showExcluded (0 or 1) and only ("", "success" or "qualified").
    * @param {Object=} keepHid The ribbon hide choices the new page starts with (default: the ones now).
    */
-  function switchVersion(change, keepHid) {
-    var v = { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded };
+  function switchVersion(change, keepHid, extra) {
+    var v = { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded, dealsOpen: VAR.dealsOpen || 0, orphans: VAR.orphans || 0 };
     for (var f in change) v[f] = change[f];
-    if (v.only) v.hideOther = 0;                       // successes and qualified leads are never in Other, so there is no such version
-    var key = "p" + (v.hidePre ? 1 : 0) + "o" + (v.hideOther ? 1 : 0) + "e" + (v.showExcluded ? 1 : 0) +
-              "m" + (v.only === "success" ? "s" : v.only === "qualified" ? "q" : "n");
+    if (v.only) v.hideOther = 0;                       // successes, qualified leads and companies with deals are never picked from Other
+    var mkKey = function () {
+      return "p" + (v.hidePre ? 1 : 0) + "o" + (v.hideOther ? 1 : 0) + "e" + (v.showExcluded ? 1 : 0) +
+             "m" + ({ success: "s", qualified: "q", both: "b", deals: "x", won: "w" }[v.only] || "n") + (v.orphans ? "r1" : "") + (DEALS ? "d" + (v.dealsOpen ? 1 : 0) : "");
+    };
+    var key = mkKey(), has = function (k) { return typeof window.__funnelHas !== "function" || window.__funnelHas(k); };
+    if (v.orphans && !has(key)) {                      // only a few versions hold the deals without companies
+      v.hideOther = 0; v.hidePre = 0; v.showExcluded = 0;
+      key = mkKey();
+      if (!has(key)) { v.orphans = 0; key = mkKey(); snapMsg.textContent = "Deals without connected companies is only available with the usual Show/Hide choices, so it is off here."; }
+    }
     if (typeof window.__funnelOpen !== "function") { snapMsg.textContent = "This page cannot switch views here."; return; }
+    if (DEALS && v.dealsOpen && typeof window.__funnelHas === "function" && !window.__funnelHas(key)) {
+      key = key.slice(0, -1) + "0";                    // no open twin for this combination: show it with the deal flow closed
+      v.dealsOpen = 0;
+      if (extra) extra.autoOpened = false;
+      snapMsg.textContent = "The deal flow can only be opened with " + preLabel + " and the excluded companies in their usual setting, so it is closed here.";
+    }
     window.__funnelState = {
       hid: keepHid || { down: hid.down, lateral: hid.lateral, skip: hid.skip },
-      scale: scaleNow, range: rangeNow, zoom: zoom,
-      selected: current === null ? null : rows[current][2]
+      scale: scaleNow, range: rangeNow, zoom: zoom, gap: gapOn,
+      collapsed: Object.keys(collapsedPipes).filter(function (p) { return collapsedPipes[p]; }).map(Number),
+      autoOpened: extra && extra.autoOpened !== undefined ? extra.autoOpened : autoOpened,
+      userClosed: !!(extra && extra.userClosed), focus: pendingFocus,
+      keepPipes: extra && extra.keepPipes ? extra.keepPipes : null,
+      selected: current === null || (extra && extra.noSelect) ? null : rows[current][2]
     };
+    if (extra && extra.reset) for (var rk0 in extra.reset) window.__funnelState[rk0] = extra.reset[rk0];     // Clear: start from the defaults
     document.body.style.cursor = "progress";
     window.__funnelOpen(key).catch(function () {
       window.__funnelState = null;
@@ -2187,11 +3079,33 @@ window.__fs = function (DATA) {
         "Only the companies the Random success button can pick: created before the Random cut-off date, now an Opp or Customer, started below MQL, and passed through MQL or SQL. Every number changes."],
        ["qualified", "Show only qualified leads", DIMS.qualified,
         "Only the companies the Random qualified lead button can pick: created before the Random cut-off date, now in MQL or SQL, and a Subscriber or Lead before. Every number changes."]
-      ].forEach(function (o) {
+      ].concat([["both", "Show both success and QL", DIMS.success || DIMS.qualified,
+        "The companies of Show only successes and Show only qualified leads together. Every number changes."]
+      ]).forEach(function (o) {
         list.push({ text: o[1], checked: VAR.only === o[0], disabled: !o[2] && VAR.only !== o[0],
                     title: o[2] || VAR.only === o[0] ? o[3] : "No company matches yet",
                     run: function () { switchVersion({ only: VAR.only === o[0] ? "" : o[0] }); } });
       });
+      list.push({ sep: true });
+      if (DEALS) {
+        [["deals", "Only companies with deals", "Only the companies that have at least one deal. Every number changes."],
+         ["won", "Only companies with closed-won deals", "Only the companies that have at least one closed-won deal. Every number changes."]
+        ].forEach(function (o) {
+          list.push({ text: o[1], checked: VAR.only === o[0], title: o[2],
+                      run: function () { switchVersion({ only: VAR.only === o[0] ? "" : o[0] }); } });
+        });
+        if (DEALS.orphans) {
+          list.push({ text: "Deals without connected companies", checked: !!VAR.orphans,
+                      title: VAR.orphans ? "On: the " + DEALS.orphans.toLocaleString("en-US") + " deals that match no company are in the chart, each with a temporary company named after the deal. Every number changes."
+                                         : "Off: deals that are not connected to a company stay out of the chart. Turn on to draw them (" + DEALS.orphans.toLocaleString("en-US") + " temporary companies). Every number changes.",
+                      run: function () { switchVersion({ orphans: VAR.orphans ? 0 : 1 }); } });
+        }
+        list.push({ sep: true });
+      }
+      list.push({ text: "Gap between stages", checked: gapOn, keepOpen: true,
+                  title: "Leave a gap between the bottom of one stage and the next, and more between deal pipelines (on at first)",
+                  run: function () { gapOn = !gapOn; hideMenu.refresh(); relayoutDeals(); } });
+      DEAL_MENU_ITEMS().forEach(function (it) { list.push(it); });
       list.push({ sep: true });
       list.push({ text: "Show everything", title: "Bring back every hidden ribbon, Other and " + preLabel + ", and show the excluded companies too",
                   disabled: hiddenCount() === 0,
@@ -2210,6 +3124,67 @@ window.__fs = function (DATA) {
                     hid.down = true; hid.lateral = hid.skip = false; hideMenu.refresh(); applyRibbons(true);
                   } });
       return list;
+    }
+  });
+
+  // --- The Clear menu ---------------------------------------------------------------------------------------------
+  // The button resets EVERYTHING to the way the page opened: no selected company, Random on Random success, all months,
+  // the opening Show/Hide choices, the opening ribbon width and 100% zoom. The list resets one part at a time.
+  /** Is the chart version (company list) the opening one: nothing hidden, no "show only", deal flow closed? */
+  function viewIsDefault() {
+    return !VAR.hideOther && !VAR.hidePre && !VAR.only && !(DIMS.excluded && VAR.showExcluded) && !VAR.dealsOpen && !VAR.orphans;
+  }
+  var OPENING = { only: "", hideOther: 0, hidePre: 0, showExcluded: 0, dealsOpen: 0, orphans: 0 }, OPENING_HID = { down: true, lateral: false, skip: false };
+
+  /** Back to the opening Show/Hide choices (this may load another version of the chart). */
+  function resetShowHide() {
+    if (!viewIsDefault()) {
+      switchVersion(OPENING, OPENING_HID, { reset: { gap: true, collapsed: [] }, autoOpened: false });
+      return;
+    }
+    hid.down = true; hid.lateral = false; hid.skip = false;
+    if (!gapOn || anyCollapsed()) { gapOn = true; collapsedPipes = {}; relayoutDeals(); }
+    hideMenu.refresh();
+    applyRibbons(true);
+  }
+
+  /** Back to the opening Random kind (Random success). */
+  function resetRandom() { randNow = defaultRand(); randMenu.refresh(); }
+  /** Back to all months. */
+  function resetDates() { if (rangeNow) applyRange(null); }
+  /** Back to the ribbon width the page opened with. */
+  function resetWidth() { if (scaleNow !== DATA.scale) setScale(DATA.scale); }
+  /** Back to 100% zoom. */
+  function resetZoom() { if (zoom !== 1) setZoom(1); }
+
+  /** Everything back to the opening state, the selected company too. */
+  function resetAll() {
+    if (!viewIsDefault()) {
+      // another version of the chart has to be loaded: it starts from the opening values
+      switchVersion(OPENING, OPENING_HID, { noSelect: true, autoOpened: false,
+                    reset: { scale: DATA.scale, range: null, zoom: 1, gap: true, collapsed: [] } });
+      return;
+    }
+    clearAll(); resetRandom(); resetDates(); resetWidth(); resetZoom(); resetShowHide();
+  }
+
+  var clearMenu = makeMenu(document.getElementById("clearmenu"), {
+    icon: "clear",
+    split: resetAll,
+    face: function () { return "Clear"; },
+    title: function () { return "Reset everything to the way the page opened: no selected company, Random success, all months, opening Show/Hide choices, ribbon width and zoom. The arrow resets one part."; },
+    items: function () {
+      return [
+        { text: "Reset everything", title: "The same as the Clear button", run: resetAll },
+        { sep: true },
+        { text: "Selected company", title: "Remove the selected company and its pink line", disabled: current === null, run: clearAll },
+        { text: "Random success", title: "Put the Random button back on Random success", disabled: randNow === defaultRand(), run: resetRandom },
+        { text: "Date filter", title: "Show all months again", disabled: rangeNow === null, run: resetDates },
+        { text: "Show/Hide", title: "Back to the opening Show/Hide choices (downward ribbons hidden, nothing else, deal flow closed)",
+          disabled: viewIsDefault() && hid.down && !hid.lateral && !hid.skip && !gapOn && !anyCollapsed(), run: resetShowHide },
+        { text: "Ribbon width", title: "Back to the ribbon width the page opened with", disabled: scaleNow === DATA.scale, run: resetWidth },
+        { text: "Zoom", title: "Back to 100%", disabled: zoom === 1, run: resetZoom }
+      ];
     }
   });
 
@@ -2242,25 +3217,20 @@ window.__fs = function (DATA) {
     return n;
   }
 
-  /** The presets, worked out for today: [id, text, first day, last day] (the first one, All, has no days). */
+  /** The presets are whole months counted back from the newest month of the chart: [id, text, first day, last day] (All time has no days). */
   function datePresets() {
-    var t = new Date(), y = t.getFullYear(), m = t.getMonth(), T = dayNum(y, m, t.getDate());
-    var qm = Math.floor(m / 3) * 3;
-    return [
-      ["all", "All", null, null],
-      null,
-      ["d7", "Last 7 days", T - 6, T], ["d14", "Last 14 days", T - 13, T], ["d30", "Last 30 days", T - 29, T],
-      ["d60", "Last 60 days", T - 59, T], ["d90", "Last 90 days", T - 89, T], ["d180", "Last 180 days", T - 179, T],
-      null,
-      ["m0", "This month", dayNum(y, m, 1), dayNum(y, m + 1, 0)],
-      ["m1", "Last month", dayNum(y, m - 1, 1), dayNum(y, m, 0)],
-      null,
-      ["q0", "This quarter", dayNum(y, qm, 1), dayNum(y, qm + 3, 0)],
-      ["q1", "Last quarter", dayNum(y, qm - 3, 1), dayNum(y, qm, 0)],
-      null,
-      ["y0", "This year", dayNum(y, 0, 1), dayNum(y, 12, 0)],
-      ["y1", "Last year", dayNum(y - 1, 0, 1), dayNum(y, 0, 0)]
-    ];
+    var K = MONTHS.length, list = [["all", "All time", null, null], null];
+    [[1, "This month"], [2, "Last 2 months"], [3, "Last 3 months"], [4, "Last 4 months"], [6, "Last 6 months"], [12, "Last 12 months"]].forEach(function (p) {
+      list.push(["n" + p[0], p[1], DATA.monthStartDays[Math.max(0, K - p[0])], DATA.monthEndDays[K - 1]]);
+    });
+    return list;
+  }
+
+  /** "Oct 2026" or "Aug 2026 to Oct 2026": the months of the chart that fall inside the days lo to hi. */
+  function rangeText(lo, hi) {
+    var first = -1, last = -1;
+    for (var k = 0; k < MONTHS.length; k++) if (monthHit(k, lo, hi)) { if (first < 0) first = k; last = k; }
+    return first < 0 ? "" : first === last ? MONTHS[first] : MONTHS[first] + " to " + MONTHS[last];
   }
 
   /** Remember the boxes as Python drew them, before the first change. */
@@ -2298,7 +3268,7 @@ window.__fs = function (DATA) {
       if (col === undefined) continue;                          // the helper boxes stay as they are
       nx[i] = colX[col];
       var lv = idxKey[i];
-      if (!columnShown(col) || (VAR.hideOther && lv && lv[1] === DATA.otherLevel)) { nc[i] = "rgba(0,0,0,0)"; nl[i] = ""; }
+      if (!columnShown(col) || (VAR.hideOther && lv && lv[1] === DATA.otherLevel) || nodeHidden(i)) { nc[i] = "rgba(0,0,0,0)"; nl[i] = ""; }
     }
     // The count blocks, month names and dotted guide lines move with their columns (two text blocks and one line each).
     var ly = {}, anns = gd.layout.annotations || [], shp = gd.layout.shapes || [];
@@ -2322,53 +3292,57 @@ window.__fs = function (DATA) {
     // by hand and the chart is told to size itself to the window again.
     if (wpx === null) { delete gd.layout.width; ly.autosize = true; } else { ly.width = wpx; ly.autosize = false; }
     rangeMenu.refresh();
+    if (copyMenu) copyMenu.refresh();                           // its default period follows the Dates range
     var done = applyRibbons(false, { "node.x": [nx], "node.color": [nc], "node.label": [nl] }, ly);
     var after = function () { hideDummies(); placeMonthRow(); goStart(); showCompass(); setTimeout(draw, 50); };
     if (done && done.then) done.then(after); else setTimeout(after, 300);
   }
 
-  // The custom range: two date boxes and an Apply button, inside the menu.
+  /** A drop-down that lists the months of the chart (the data is by month, so a day can never be picked). Value = month number. */
+  function monthPicker(label) {
+    var sel = document.createElement("select");
+    sel.setAttribute("aria-label", label);
+    MONTHS.forEach(function (m, k) { var o = document.createElement("option"); o.value = k; o.textContent = m; sel.appendChild(o); });
+    return sel;
+  }
+
+  // The custom range: two month drop-downs and an Apply button, inside the menu.
   var custBox = el("div", "ddcustom", "");
-  var custFrom = el("input", ""), custTo = el("input", ""), custMsg = el("div", "ddmsg", "");
-  custFrom.type = "date"; custTo.type = "date";
-  custFrom.setAttribute("aria-label", "From date"); custTo.setAttribute("aria-label", "To date");
+  var custFrom = monthPicker("From month"), custTo = monthPicker("To month"), custMsg = el("div", "ddmsg", "");
   var custApply = el("button", "ddapply", "Apply");
   custApply.type = "button";
-  custBox.appendChild(el("div", "ddcusthead", "Custom range"));
+  custBox.appendChild(el("div", "ddcusthead", "Custom months"));
   var custRow1 = el("label", "ddcustrow", "From"), custRow2 = el("label", "ddcustrow", "To");
   custRow1.appendChild(custFrom); custRow2.appendChild(custTo);
   custBox.appendChild(custRow1); custBox.appendChild(custRow2);
   custBox.appendChild(custApply); custBox.appendChild(custMsg);
 
-  /** Read a date box ("2026-10-14") as a day number, or null when it is empty. */
-  function boxDay(inp) {
-    var p = inp.value.split("-").map(Number);
-    return p.length === 3 && p[0] ? dayNum(p[0], p[1] - 1, p[2]) : null;
-  }
+  /** The first day of the month chosen in a month drop-down. */
+  function monthFirstDay(inp) { return DATA.monthStartDays[+inp.value]; }
+  /** The last day of the month chosen in a month drop-down. */
+  function monthLastDay(inp) { return DATA.monthEndDays[+inp.value]; }
 
   /** Apply the custom range when it is a real range with at least one month of the chart inside it. */
   function applyCustom() {
-    var lo = boxDay(custFrom), hi = boxDay(custTo);
-    if (lo === null || hi === null) { custMsg.textContent = "Choose both dates."; return; }
-    if (lo > hi) { custMsg.textContent = "The first date is after the last date."; return; }
-    if (!monthsInside(lo, hi)) { custMsg.textContent = "No month of this chart falls inside these dates."; return; }
+    var lo = monthFirstDay(custFrom), hi = monthLastDay(custTo);
+    if (lo > hi) { custMsg.textContent = "The first month is after the last month."; return; }
     custMsg.textContent = "";
-    applyRange({ id: "custom", text: dayText(lo) + " to " + dayText(hi), lo: lo, hi: hi });
+    applyRange({ id: "custom", text: rangeText(lo, hi), lo: lo, hi: hi });
     rangeMenu.close(true);
   }
   custApply.addEventListener("click", applyCustom);
   [custFrom, custTo].forEach(function (inp) {
     inp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); applyCustom(); } });
   });
+  custTo.value = MONTHS.length - 1;
 
   // The Copy funnel menu: the same periods as Dates (plus Current month, the default, and All months).
   var cpBox = el("div", "ddcustom", "");
-  var cpFrom = el("input", ""), cpTo = el("input", ""), cpMsg = el("div", "ddmsg", "");
-  cpFrom.type = "date"; cpTo.type = "date";
-  cpFrom.setAttribute("aria-label", "Copy from date"); cpTo.setAttribute("aria-label", "Copy to date");
+  var cpFrom = monthPicker("Copy from month"), cpTo = monthPicker("Copy to month"), cpMsg = el("div", "ddmsg", "");
+  cpTo.value = MONTHS.length - 1;
   var cpApply = el("button", "ddapply", "Copy");
   cpApply.type = "button";
-  cpBox.appendChild(el("div", "ddcusthead", "Custom range"));
+  cpBox.appendChild(el("div", "ddcusthead", "Custom months"));
   var cpRow1 = el("label", "ddcustrow", "From"), cpRow2 = el("label", "ddcustrow", "To");
   cpRow1.appendChild(cpFrom); cpRow2.appendChild(cpTo);
   cpBox.appendChild(cpRow1); cpBox.appendChild(cpRow2);
@@ -2376,12 +3350,10 @@ window.__fs = function (DATA) {
 
   /** Copy the custom range when it holds at least one month of the chart. */
   function copyCustom() {
-    var lo = boxDay(cpFrom), hi = boxDay(cpTo);
-    if (lo === null || hi === null) { cpMsg.textContent = "Choose both dates."; return; }
-    if (lo > hi) { cpMsg.textContent = "The first date is after the last date."; return; }
-    if (!monthsInside(lo, hi)) { cpMsg.textContent = "No month of this chart falls inside these dates."; return; }
+    var lo = monthFirstDay(cpFrom), hi = monthLastDay(cpTo);
+    if (lo > hi) { cpMsg.textContent = "The first month is after the last month."; return; }
     cpMsg.textContent = "";
-    copyNow = { id: "custom", text: dayText(lo) + " to " + dayText(hi), lo: lo, hi: hi };
+    copyNow = { id: "custom", text: rangeText(lo, hi), lo: lo, hi: hi };
     copyFunnel(copyNow);
     copyMenu.close(true);
   }
@@ -2393,31 +3365,38 @@ window.__fs = function (DATA) {
   copyMenu = makeMenu(document.getElementById("copymenu"), {
     icon: "copy",
     split: function () { copyFunnel(copyNow); },
-    face: function () { return copyMsg || "Copy: " + (copyNow ? copyNow.text : "Current month"); },
+    face: function () { return copyMsg || "Copy: " + (copyNow ? copyNow.text : rangeNow ? "Dates view" : "Current month"); },
     title: function () {
       var n = copyMonths(copyNow).filter(Boolean).length;
-      return "Copy the funnel numbers as text (" + (copyNow ? copyNow.text : "the newest month only") + ", " + n + (n === 1 ? " month" : " months") + "). The arrow chooses the period.";
+      return "Copy the funnel numbers as text (" + (copyNow ? copyNow.text : rangeNow ? "the months Dates shows: " + rangeNow.text : "the newest month only") + ", " + n + (n === 1 ? " month" : " months") + "). The arrow chooses the period.";
     },
     items: function () {
       var K = MONTHS.length;
       var list = [
-        { text: "Current month", note: MONTHS[K - 1], title: "Only the newest month of the chart (the default)",
+        { text: rangeNow ? "Same as Dates" : "Current month", note: rangeNow ? rangeNow.text : MONTHS[K - 1],
+          title: rangeNow ? "The months the Dates menu shows now (the default)" : "Only the newest month of the chart (the default)",
           checked: copyNow === null, run: function () { copyNow = null; copyFunnel(null); } },
         { text: "All months", note: K + (K === 1 ? " month" : " months"), title: "Every month of the chart",
           checked: !!copyNow && copyNow.id === "all", run: function () { copyNow = { id: "all", text: "All months", lo: null, hi: null }; copyFunnel(copyNow); } },
         { sep: true }
       ];
       datePresets().forEach(function (p) {
-        if (!p || p[2] === null) { if (!p) list.push({ sep: true }); return; }   // All is already above
+        if (!p || p[2] === null) { if (!p) list.push({ sep: true }); return; }   // All months is already above
+        if (p[0] === "n1" && !rangeNow) return;                                  // This month is the same as Current month here
         var n = monthsInside(p[2], p[3]);
         list.push({ text: p[1], note: n ? n + (n === 1 ? " month" : " months") : "none on the chart",
-                    title: dayText(p[2]) + " to " + dayText(p[3]), checked: !!copyNow && copyNow.id === p[0], disabled: n === 0,
+                    title: rangeText(p[2], p[3]), checked: !!copyNow && copyNow.id === p[0], disabled: n === 0,
                     run: function () { copyNow = { id: p[0], text: p[1], lo: p[2], hi: p[3] }; copyFunnel(copyNow); } });
       });
-      if (!cpFrom.value) { cpFrom.value = dayIso(DATA.monthStartDays[0]); cpTo.value = dayIso(DATA.monthEndDays[K - 1]); }
       cpBox.className = "ddcustom" + (copyNow && copyNow.id === "custom" ? " on" : "");
       list.push({ sep: true });
       list.push({ node: cpBox });
+      if (DEALS) {
+        list.push({ sep: true });
+        list.push({ text: copyDeals ? "Copy with deals" : "Copy without deals", checked: copyDeals, keepOpen: true,
+                    title: "Tick to add the deal stages (companies and deals that have ever been in each) to the copied text; untick to copy the company funnel only",
+                    run: function () { copyDeals = !copyDeals; copyMenu.refresh(); } });
+      }
       return list;
     }
   });
@@ -2437,14 +3416,10 @@ window.__fs = function (DATA) {
         if (!p) return { sep: true };
         var n = p[2] === null ? MONTHS.length : monthsInside(p[2], p[3]);
         return { text: p[1], note: n ? n + (n === 1 ? " month" : " months") : "none on the chart",
-                 title: p[2] === null ? "Every month of the chart" : dayText(p[2]) + " to " + dayText(p[3]),
+                 title: p[2] === null ? "Every month of the chart" : rangeText(p[2], p[3]),
                  checked: rangeNow ? rangeNow.id === p[0] : p[0] === "all", disabled: n === 0,
                  run: function () { applyRange(p[2] === null ? null : { id: p[0], text: p[1], lo: p[2], hi: p[3] }); } };
       });
-      if (!custFrom.value) {                    // first time: the date boxes start on the whole chart
-        custFrom.value = dayIso(DATA.monthStartDays[0]);
-        custTo.value = dayIso(DATA.monthEndDays[MONTHS.length - 1]);
-      }
       custBox.className = "ddcustom" + (rangeNow && rangeNow.id === "custom" ? " on" : "");
       list.push({ sep: true });
       list.push({ node: custBox });
@@ -2482,7 +3457,7 @@ window.__fs = function (DATA) {
   /** Show the button as it should be for the look that is on (its name says what a click will do). */
   function showThemeButton() {
     themeBtn.setAttribute("aria-pressed", dark ? "true" : "false");
-    themeLabel.textContent = dark ? "Light mode" : "Dark mode";
+    themeLabel.textContent = "";
     themeBtn.title = dark ? "Switch the page back to light colors" : "Switch the page to dark colors";
   }
 
@@ -2530,14 +3505,16 @@ window.__fs = function (DATA) {
       syncZoomBox();
       if (carried && carried.zoom && carried.zoom !== 1) setZoom(carried.zoom);
       if (carried && carried.range) applyRange(carried.range); else if (VAR.hideOther) applyRange(null);
-      if (scaleNow !== DATA.scale || scaleNow === "fit") setScale(scaleNow);   // the figure is drawn with DATA's base scale
+      if (scaleNow !== DATA.scale || scaleNow === "fit" || needReflow()) setScale(scaleNow);   // the figure is drawn with DATA's base scale
       if (hid.down || hid.lateral || hid.skip) applyRibbons(true);               // downward movement starts hidden
       hideMenu.refresh();
       if (carried && carried.selected) {
         for (var ci = 0; ci < rows.length; ci++) {
           if (rows[ci][2] === carried.selected) { q.value = rows[ci][0] || rows[ci][1]; matches = search(q.value).all; choose(ci); break; }
         }
+        if (carried.focus) focusSelected();
       }
+      holdClosed = false;                                  // a company chosen from now on may open the deal flow again
       document.body.style.cursor = "";
     }
   }, 100);
