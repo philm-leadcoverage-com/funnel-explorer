@@ -31,6 +31,8 @@
 var SALT = "__SALT__";
 var DEFAULT_KEY = "__DEFAULT__";
 var PAYLOADS = __PAYLOADS__;
+// The company columns every version shares (sealed like a page); the first version to open unpacks them into window.__funnelRows.
+var COMMON = __COMMON__;
 // The number of PBKDF2 rounds; it must equal the number Python used to make the key.
 var ITER = __ITER__;
 // true = the page has no password: it opens by itself (the key is made from the word "open").
@@ -45,18 +47,24 @@ function bytesOf(text) {
   return raw;
 }
 
+/** Decrypt and unpack one sealed text (AES-GCM, then raw deflate). */
+async function unseal(sealed) {
+  var raw = bytesOf(sealed);
+  // AES-GCM decryption also checks the data was not altered; a wrong key throws an error here.
+  var packed = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, theKey, raw.slice(12));
+  // Unpack (raw deflate) with the browser's own decompressor.
+  var stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+}
+
 /**
  * Decrypt and unpack one version of the page and put it in place of the current page. The finished page calls this
  * (as window.__funnelOpen) when a Show/Hide choice needs another version of the chart.
  * @param {string} name The name of the version (a key of PAYLOADS).
  */
 async function openVersion(name) {
-  var raw = bytesOf(PAYLOADS[name]);
-  // AES-GCM decryption also checks the data was not altered; a wrong key throws an error here.
-  var packed = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, theKey, raw.slice(12));
-  // Unpack (raw deflate) with the browser's own decompressor.
-  var stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  var html = new TextDecoder().decode(await new Response(stream).arrayBuffer());
+  if (window.__funnelRows === undefined) window.__funnelRows = await unseal(COMMON);   // kept as TEXT: each page parses its own copy
+  var html = await unseal(PAYLOADS[name]);
   // Replace this whole page with the decrypted one.
   document.open(); document.write(html); document.close();
 }
