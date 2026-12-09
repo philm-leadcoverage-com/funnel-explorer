@@ -30,6 +30,9 @@ class Context:
     variant: Any = None
     variant_dims: Any = None
     kind_cache: Any = None                        # company row -> "success" / "qualified" / "" (shared by every variant)
+    filter_cache: Any = None                      # step 2's variant-independent split of the companies (computed once)
+    path_cache: Any = None                        # company row -> its journey (step 3; shared by every variant)
+    row_cache: Any = None                         # step 7's columns that are the same in every version (built once)
     deals: Any = None                             # the deals export (funnel/deals.py), None = no deal pipeline
     pipe_now: Any = None                          # company row -> True when it sits in an open or won deal stage in the latest month (random_kind)
     open_snap: Any = None                         # the month-end table with the deal stages in it (funnel/dealflow.py)
