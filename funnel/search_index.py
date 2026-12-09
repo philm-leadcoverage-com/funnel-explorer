@@ -317,7 +317,7 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
                      via[keep_row[i]] if i in keep_row else [], is_qualified,
                      row_deals.get(i, [])])
     print(f"      {n_success:,} companies match the Random success button "
-          f"(created before {cfg.random_before}, now {labels[OPP_LEVEL]} or {labels[OPP_LEVEL + 1]}, started below "
+          f"(created before {cfg.random_before}, now {labels[OPP_LEVEL]}, {labels[OPP_LEVEL + 1]} or in a deal pipeline, started below "
           f"{labels[MQL_LEVEL]}, and passed through {labels[MQL_LEVEL]} or {labels[SQL_LEVEL]})")
     print(f"      {n_qualified:,} companies match the Random qualified lead button "
           f"(created before {cfg.random_before}, now {labels[MQL_LEVEL]} or {labels[SQL_LEVEL]}, "
