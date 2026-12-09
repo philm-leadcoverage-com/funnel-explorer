@@ -532,9 +532,8 @@ each pipeline can be collapsed.
 The deal flow starts closed (a padded strip under Customer that says "Open deal flow", with a 5 px dot per month). Open
 it from the strip, from the button beside "Minimize details", or from Show/Hide. Selecting a company that has deals opens
 only the pipelines it passed through, a company without deals closes the deal flow, and Clear closes it again. Random
-pick zooms to 100% and scrolls to the company's latest stage. In the open chart a company's ribbon runs lifecycle stage ->
-Opportunity -> deal stages -> Customer; with WON_DEAL_COUNTS_AS_CUSTOMER (funnel/settings.py, on) a company counts as
-Customer from the month after its deal closed won. "Deals without connected companies" in Show/Hide (off at first)
+pick zooms to 100% and scrolls to the company's latest stage. Opportunity and Customer come only from the lifecycle stage:
+a deal never makes a company an Opportunity and a closed-won deal never makes it a Customer. "Deals without connected companies" in Show/Hide (off at first)
 draws the temporary companies made from deals that match no company. The first deal is the pink line, other
 deals are teal. The Help section in the page ("Deal flow") has the full list of rules and menu items.
 
