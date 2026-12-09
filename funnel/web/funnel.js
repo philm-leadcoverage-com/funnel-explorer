@@ -2,6 +2,17 @@
 // Python (company rows, month names, stage names, box numbers ...) as soon as this file has loaded.
 // So no variable leaks into the global scope, and the data is never left in a global variable.
 window.__fs = function (DATA) {
+  // Safety check: this page script needs the matching Python files (sankey.py, settings.py, search_index.py).
+  // If an older Python file wrote the data, say so plainly instead of drawing a broken chart.
+  if (!DATA.scales || !DATA.skipFrom || !DATA.monthStartDays || !DATA.minColPx) {
+    var warn = document.createElement("div");
+    warn.style.cssText = "margin:40px auto;max-width:640px;padding:18px 22px;border:2px solid #c0392b;" +
+      "border-radius:8px;font:16px/1.5 Arial,sans-serif;background:#fff5f4;color:#222";
+    warn.textContent = "This page was built by an older version of the Python files. Copy the latest sankey.py, " +
+      "settings.py and search_index.py (all in the funnel folder) next to the other files, then build the page again.";
+    document.body.insertBefore(warn, document.body.firstChild);
+    return;
+  }
   var _n = "__NOTICE_FULL__";
   // rows: one array per company (the column order is documented in the Python code).
   // STAGE: the six stage names. MONTHS: the month names, one per chart column.
@@ -11,6 +22,12 @@ window.__fs = function (DATA) {
   var q = document.getElementById("q"), sug = document.getElementById("sug");
   var info = document.getElementById("info"), svg = document.getElementById("ov");
   var wrap = document.getElementById("wrap");
+  // When a Show/Hide choice needs another version of the chart (Other, Pre-LeadCoverage, Excluded), the password screen
+  // writes a new page and this function runs again. The old page leaves its choices in window.__funnelState and the new
+  // one picks them up here (null on the first opening).
+  var carried = window.__funnelState || null;
+  window.__funnelState = null;
+  var zoom = 1;                              // the chart's zoom (1 = 100%), set by the zoom buttons
   // Color of the pink highlight line and outlines.
   var HI = DATA.highlight;
   // dark: is the dark look on? It starts as the choice remembered in this browser (the light look when there is none).
@@ -308,7 +325,13 @@ window.__fs = function (DATA) {
   //   hid.skip     ribbons from the first stage (Subscriber, Prospect ...) or Lead straight to Opp or Customer
   //                (DATA.skipFrom to DATA.skipTo); no other ribbon is affected
   // kinds[j] is the kind of ribbon j: "down", "stay", "skip", "up" or "pre" (a ribbon from the Pre box).
-  var hid = { down: false, lateral: false, skip: false };
+  // The page opens with downward movement hidden.
+  var hid = carried ? { down: !!carried.hid.down, lateral: !!carried.hid.lateral, skip: !!carried.hid.skip }
+                    : { down: true, lateral: false, skip: false };
+  // The choices that change the list of companies (Other, Pre-LeadCoverage, Excluded) are not drawn by hiding: they are
+  // part of the chart version Python built (DATA.variant). Hide Other also hides the Other boxes and their ribbons.
+  var VAR = DATA.variant || { only: "", hidePre: 0, hideOther: 0, showExcluded: 0 };
+  VAR.only = VAR.only || "";
   var ribbonsDimmed = false, kinds = null, hoverAll = null, titleText0 = null;
   var colOffset = DATA.pre >= 0 ? 1 : 0;     // the Pre column comes first in DATA.columns when there is one
   var colVisible = null;                     // set by the Dates menu: is each column shown? (null = all of them)
@@ -350,7 +373,16 @@ window.__fs = function (DATA) {
   function ribbonHidden(j) {
     readRibbonKinds();
     var k = kinds[j];
-    return (k === "down" && hid.down) || (k === "stay" && hid.lateral) || (k === "skip" && hid.skip) || linkOutOfRange(j);
+    return (k === "down" && hid.down) || (k === "stay" && hid.lateral) || (k === "skip" && hid.skip) ||
+           (VAR.hideOther && linkTouchesOther(j)) || linkOutOfRange(j);
+  }
+
+  /** Does ribbon j start or end in a box of the Other stage? */
+  function linkTouchesOther(j) {
+    var l = DATA.links[j];
+    if (!l) return false;
+    var a = idxKey[l[0]], b = idxKey[l[1]];
+    return (!!a && a[1] === DATA.otherLevel) || (!!b && b[1] === DATA.otherLevel);
   }
 
   // --- The light and dark look -----------------------------------------------------------------------------------
@@ -543,15 +575,15 @@ window.__fs = function (DATA) {
    *     relative to the chart wrapper).
    */
   function nodeBoxes() {
-    var wr = wrap.getBoundingClientRect(), out = {};
+    var wr = wrap.getBoundingClientRect(), out = {}, zm = zoom;      // the screen sizes are zoom times the chart's own
     var els = gd.querySelectorAll(".sankey-node");
     for (var n = 0; n < els.length; n++) {
       var d = els[n].__data__;
       if (!d || d.index === undefined || els[n].style.display === "none") continue;   // helpers and hidden months
       var rect = els[n].querySelector(".node-rect") || els[n];
       var b = rect.getBoundingClientRect();
-      out[d.index] = { l: b.left - wr.left, r: b.right - wr.left, t: b.top - wr.top,
-                       h: Math.max(b.height, 5), y: (b.top + b.bottom) / 2 - wr.top };
+      out[d.index] = { l: (b.left - wr.left) / zm, r: (b.right - wr.left) / zm, t: (b.top - wr.top) / zm,
+                       h: Math.max(b.height / zm, 5), y: ((b.top + b.bottom) / 2 - wr.top) / zm };
     }
     return out;
   }
@@ -575,9 +607,8 @@ window.__fs = function (DATA) {
   function draw() {
     svg.innerHTML = "";
     if (current === null || rows[current][6]) return;
-    var wr = wrap.getBoundingClientRect();
-    // make the overlay exactly as big as the chart
-    svg.setAttribute("width", wr.width); svg.setAttribute("height", wr.height);
+    // make the overlay exactly as big as the chart (its own size, not the zoomed size on the screen)
+    svg.setAttribute("width", wrap.offsetWidth); svg.setAttribute("height", wrap.offsetHeight);
     var boxes = nodeBoxes(), snap = rows[current][4], via = rows[current][16] || [], pts = [], idx;
     // Pre-bucket companies start at the Pre box.
     if (rows[current][7] && DATA.pre >= 0 && boxes[DATA.pre]) pts.push(boxes[DATA.pre]);
@@ -962,7 +993,7 @@ window.__fs = function (DATA) {
     membersNow = []; membersEver = []; membersShort = [];
     popDay = {}; popNew = {}; popLeft = {}; popWindow = null;
     setNowAll(true);                                       // every stage ticked, Other too: nothing is left out of the list
-    for (var i = 0; i < rows.length; i++) if (rows[i][6]) membersNow.push(i);
+    for (var i = 0; i < rows.length; i++) if (rows[i][6] && String(rows[i][6]).indexOf("Not in the chart") === 0) membersNow.push(i);
     membersEver = membersNow;
     mtitle.textContent = "Companies in HubSpot that are excluded from this graph";
     document.getElementById("mmode").style.display = "none";
@@ -1048,13 +1079,12 @@ window.__fs = function (DATA) {
   // COPY_NAMES come from the data, one per stage from the bottom up: the account's own name for its first stage
   // (Subscriber, Prospect, Target ...), then Lead, MQL, SQL, Opp, Customer. "" = not part of the copied funnel (Other).
   var COPY_NAMES = DATA.copyNames || STAGE;
-  var copyBtn = document.getElementById("copyfunnel");
 
   /**
    * Build the text that the Copy funnel button copies.
    * @return {string} One block per month, separated by a blank line.
    */
-  function funnelText() {
+  function funnelText(only) {
     var K = MONTHS.length, S = STAGE.length, ever = [], s, k;
     for (s = 0; s < S; s++) { ever.push([]); for (k = 0; k < K; k++) ever[s].push(0); }
     // count each company in the month it FIRST reached each stage (row field 11), then add the months up
@@ -1066,6 +1096,7 @@ window.__fs = function (DATA) {
     for (s = 0; s < S; s++) for (k = 1; k < K; k++) ever[s][k] += ever[s][k - 1];
     var blocks = [];
     for (k = K - 1; k >= 0; k--) {                         // newest month first
+      if (only && !only[k]) continue;                      // a month that was not asked for
       var lines = [MONTHS[k]];
       for (s = 0; s < S; s++) {
         if (!COPY_NAMES[s]) continue;                      // the Other box is not part of the copied funnel
@@ -1093,18 +1124,30 @@ window.__fs = function (DATA) {
     return ok;
   }
 
-  copyBtn.addEventListener("click", function () {
-    var text = funnelText();
+  // What to copy: null = only the newest month (the default); otherwise {id, text, lo, hi} (lo null = every month).
+  var copyNow = null, copyMsg = "", copyMenu = null;
+
+  /** Which months a copy choice covers, as an array of true/false per month (null = every month). */
+  function copyMonths(spec) {
+    var K = MONTHS.length, only = [], k;
+    for (k = 0; k < K; k++) only.push(spec ? (spec.lo === null ? true : monthHit(k, spec.lo, spec.hi)) : k === K - 1);
+    return only;
+  }
+
+  /** Copy the funnel text of a choice and flash "Copied!" on the button. */
+  function copyFunnel(spec) {
+    var text = funnelText(copyMonths(spec));
     var done = function (ok) {
-      copyBtn.textContent = ok ? "Copied!" : "Copy failed";
-      setTimeout(function () { copyBtn.textContent = "Copy funnel"; }, 1500);
+      copyMsg = ok ? "Copied!" : "Copy failed";
+      copyMenu.refresh();
+      setTimeout(function () { copyMsg = ""; copyMenu.refresh(); }, 1500);
     };
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(copyOldWay(text)); });
     } else {
       done(copyOldWay(text));
     }
-  });
+  }
 
   // ---- the camera button: save a picture of the page ----
   // The picture is built here in the browser (no extra library): the page heading and notes, the
@@ -1378,7 +1421,7 @@ window.__fs = function (DATA) {
       if (!rectEl) return;
       var style = getComputedStyle(rectEl), box = rectEl.getBoundingClientRect();
       if (style.stroke === "none") return;
-      out.push({ x: box.left - wrapBox.left, y: box.top - wrapBox.top, w: box.width, h: box.height,
+      out.push({ x: (box.left - wrapBox.left) / zoom, y: (box.top - wrapBox.top) / zoom, w: box.width / zoom, h: box.height / zoom,
                  stroke: look0 ? look0.nodeLine : style.stroke, lineWidth: parseFloat(style.strokeWidth) || 0.5 });
     });
     return out;
@@ -1613,6 +1656,7 @@ window.__fs = function (DATA) {
       snapSay("Could not save the picture: " + (e && e.message ? e.message : e), 12000);
     }
     snapBusy = false;
+    refit();                                           // the window may have changed while the picture was made
   }
   snapBtn.addEventListener("click", takeSnapshot);
 
@@ -1678,7 +1722,7 @@ window.__fs = function (DATA) {
     DATA.columns.forEach(function (c, k) {
       var span = monthRow.childNodes[k];
       span.style.display = columnShown(k) ? "" : "none";             // a month the Dates menu has hidden
-      span.style.left = (size.l + colX[k] * size.w) + "px";
+      span.style.left = ((size.l + colX[k] * size.w) * zoom) + "px";
     });
     // The top of the highest count block drawn by plotly (the month names at the bottom are much lower down).
     var wrapTop = wrap.getBoundingClientRect().top, y = Infinity;
@@ -1701,7 +1745,9 @@ window.__fs = function (DATA) {
       var d = e.__data__;
       if (!d) return;
       var c = nodeColumn(d.index);
-      e.style.display = DATA.dummyNodes.indexOf(d.index) !== -1 || (c !== undefined && !columnShown(c)) ? "none" : "";
+      var lv = idxKey[d.index];
+      e.style.display = DATA.dummyNodes.indexOf(d.index) !== -1 || (c !== undefined && !columnShown(c)) ||
+                        (VAR.hideOther && lv && lv[1] === DATA.otherLevel) ? "none" : "";
     });
     gd.querySelectorAll(".sankey-link").forEach(function (e) {
       var d = e.__data__;
@@ -1715,11 +1761,88 @@ window.__fs = function (DATA) {
   // be resized together with the chart (the Ribbon width menu changes the height, the Dates menu the width).
   var plotBox = gd.parentNode;
 
+  // --- Zoom: the  -  fit  100%  +  buttons -----------------------------------------------------------------------------
+  // The chart (#wrap) is drawn at its own size and scaled on the screen with a CSS transform; #zoomhost around it gets
+  // the scaled size, so the scroll bars match what is seen. When the chart is as wide as the window, zooming out also
+  // makes it that much wider, so it still fills the window (like zooming a web page). The frozen month row sits outside
+  // the scaled chart, so its positions are multiplied by the zoom (see placeMonthRow).
+  var ZOOMS = [0.1, 0.15, 0.2, 0.25, 0.33, 0.4, 0.5, 0.6, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  var zoomHost = document.getElementById("zoomhost");
+  var zoomBtn = { out: document.getElementById("zout"), fit: document.getElementById("zfit"),
+                  val: document.getElementById("zval"), inn: document.getElementById("zin") };
+  // The chart's width in pixels, or null when it is as wide as the window (the Dates menu changes this).
+  var widthPx = /px$/.test(wrap.style.width) ? parseFloat(wrap.style.width) : null;
+
+  /** Put the chart, its holder, the month row and the buttons in line with the zoom and the chart's width. */
+  function syncZoomBox() {
+    var css = widthPx === null ? (100 / zoom) + "%" : widthPx + "px";
+    wrap.style.width = plotBox.style.width = css;
+    wrap.style.transform = zoom === 1 ? "" : "scale(" + zoom + ")";
+    zoomHost.style.width = widthPx === null ? "100%" : Math.round(widthPx * zoom) + "px";
+    zoomHost.style.height = Math.round(wrap.offsetHeight * zoom) + "px";
+    monthRow.style.width = zoomHost.offsetWidth + "px";
+    monthRow.style.fontSize = Math.max(9, Math.min(18, 12 * zoom)) + "px";
+    document.getElementById("zvaltxt").textContent = Math.round(zoom * 100) + "%";
+    zoomBtn.out.disabled = zoom <= ZOOMS[0] + 1e-9;
+    zoomBtn.inn.disabled = zoom >= ZOOMS[ZOOMS.length - 1] - 1e-9;
+    zoomBtn.val.title = zoom === 1 ? "The chart is at 100%" : "Back to 100%";
+  }
+
+  /**
+   * Zoom the chart, keeping the middle of what is on the screen where it is.
+   * @param {number} z The new zoom (1 = 100%); it is kept between the smallest and the largest step.
+   */
+  function setZoom(z) {
+    z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], z));
+    if (Math.abs(z - zoom) < 1e-9) return;
+    var cx = (scroller.scrollLeft + scroller.clientWidth / 2) / zoom, cy = (scroller.scrollTop + scroller.clientHeight / 2) / zoom;
+    zoom = z;
+    syncZoomBox();
+    if (widthPx === null) { delete gd.layout.width; Plotly.relayout(gd, { autosize: true }); }   // as wide as the window again
+    scroller.scrollLeft = Math.max(0, cx * z - scroller.clientWidth / 2);
+    scroller.scrollTop = Math.max(0, cy * z - scroller.clientHeight / 2);
+    refit();
+    placeMonthRow();
+    showCompass();
+    setTimeout(draw, 80);
+  }
+
+  /** The zoom at which the whole chart is in view (both ways), at most 100%... or more when the chart is small. */
+  function fitZoom() {
+    var h = wrap.offsetHeight, z = scroller.clientHeight / h;
+    if (widthPx !== null) z = Math.min(z, scroller.clientWidth / widthPx);
+    return Math.min(2, z);
+  }
+
+  zoomBtn.out.addEventListener("click", function () {
+    for (var n = ZOOMS.length - 1; n >= 0; n--) if (ZOOMS[n] < zoom - 1e-9) { setZoom(ZOOMS[n]); return; }
+  });
+  zoomBtn.inn.addEventListener("click", function () {
+    for (var n = 0; n < ZOOMS.length; n++) if (ZOOMS[n] > zoom + 1e-9) { setZoom(ZOOMS[n]); return; }
+  });
+  zoomBtn.val.addEventListener("click", function () { setZoom(1); });
+  zoomBtn.fit.addEventListener("click", function () { setZoom(fitZoom()); goEdge("n"); });
+  // The Fit ribbon width follows the size of the chart box (window size, the selected company's panel, zoom).
+  if (window.ResizeObserver) {
+    var fitTimer = null;
+    new ResizeObserver(function () {
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(function () { refit(); syncZoomBox(); }, 120);
+    }).observe(scroller);
+  }
+
   // --- Drop-down menus -------------------------------------------------------------------------------------------
   // One small component builds the four menus on the toolbar (Random, Dates, Show/Hide, Ribbon width), so they all
   // look and work the same: click the button to open the menu, click an item to choose it, Esc or a click anywhere
   // else closes it, and the arrow keys, Home, End and Enter work too.
   var openDD = null;                       // the menu that is open now (only one at a time)
+
+  // Small line icons for the drop-down buttons (the other buttons carry theirs in page.html). They take the button's text colour.
+  var ICONS = {random: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2\" y=\"2\" width=\"12\" height=\"12\" rx=\"2.5\"/><circle cx=\"5.6\" cy=\"5.6\" r=\".7\" fill=\"currentColor\"/><circle cx=\"10.4\" cy=\"10.4\" r=\".7\" fill=\"currentColor\"/><circle cx=\"8\" cy=\"8\" r=\".7\" fill=\"currentColor\"/></svg>",
+    copy: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.5 3.5v-.2A1.3 1.3 0 0 0 9.2 2H3.8A1.3 1.3 0 0 0 2.5 3.3v6.4A1.3 1.3 0 0 0 3.8 11h.7\"/></svg>",
+    dates: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2\" y=\"3.2\" width=\"12\" height=\"10.8\" rx=\"2\"/><path d=\"M2 6.8h12M5.3 1.8v2.6M10.7 1.8v2.6\"/></svg>",
+    hide: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M1.2 8S3.6 3.6 8 3.6 14.8 8 14.8 8 12.4 12.4 8 12.4 1.2 8 1.2 8z\"/><circle cx=\"8\" cy=\"8\" r=\"2.1\"/></svg>",
+    scale: "<svg class=\"bicon\" viewBox=\"0 0 16 16\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 3.6h12\" stroke-width=\"1\"/><path d=\"M2 7.8h12\" stroke-width=\"2.4\"/><path d=\"M2 13h12\" stroke-width=\"3.6\"/></svg>"};
 
   /**
    * Turn an empty element of the toolbar into a drop-down menu.
@@ -1739,6 +1862,7 @@ window.__fs = function (DATA) {
     var lab = el("span", "ddlabel", "");
     var face = el("button", "ddface", "");
     face.type = "button";
+    if (o.icon && ICONS[o.icon]) { var ic = el("span", "ddicon", ""); ic.innerHTML = ICONS[o.icon]; face.appendChild(ic); }
     face.appendChild(lab);
     var caret = null;
     if (o.split) {
@@ -1874,7 +1998,8 @@ window.__fs = function (DATA) {
     if (r[10] === 1) RAND[1].pool.push(i);
     if (r[17] === 1) RAND[2].pool.push(i);
   });
-  var randNow = 0;                           // the kind the button picks (a number in RAND)
+  // The button starts on Random success (falls back to Random when no company qualifies).
+  var randNow = RAND[1].pool.length ? 1 : 0;   // the kind the button picks (a number in RAND)
 
   /** Pick a company of the chosen kind at random and show it. */
   function rollRandom() {
@@ -1887,6 +2012,7 @@ window.__fs = function (DATA) {
   }
 
   var randMenu = makeMenu(document.getElementById("randmenu"), {
+    icon: "random",
     split: rollRandom,
     face: function () { return RAND[randNow].text; },
     title: function () {
@@ -1909,12 +2035,14 @@ window.__fs = function (DATA) {
   // --- The Ribbon width menu ---------------------------------------------------------------------------------------
   // Swaps in the layout Python worked out for the chosen scale (box positions, ribbon widths, chart height).
   var SCALES = [
-    ["log", "Log", "Squeezes big and small groups closest together"],
-    ["fit", "Fit", "In between Log and Square root"],
-    ["sqrt", "Square root", "Gentler than Fit"],
-    ["none", "True size", "Draws every group at its real proportion"]
+    ["log", "Log (base 10)", "Width follows log10 of the count: the strongest squeeze. A group of 1 company gets the thinnest ribbon"],
+    ["ln", "Natural log", "Width follows ln(1 + count): a gentler log, so 1 company is a little wider than none"],
+    ["cbrt", "Cube root", "Width follows the cube root of the count: between the logs and Square root"],
+    ["sqrt", "Square root", "Width follows the square root of the count: gentler than Cube root"],
+    ["none", "True size", "Draws every group at its real proportion"],
+    ["fit", "Fit", "Natural log widths, with the chart made exactly as tall as the window so every ribbon is in view without scrolling up and down"]
   ];
-  var scaleNow = DATA.scale;
+  var scaleNow = carried && carried.scale ? carried.scale : DATA.scale;
 
   /** The menu text of a scale. */
   function scaleText(mode) {
@@ -1923,28 +2051,59 @@ window.__fs = function (DATA) {
   }
 
   /**
+   * The layout of the Fit scale for the window as it is now: the tallest ready-made layout (DATA.fit.packs, shortest
+   * first) that is not taller than the visible chart box (seen at the zoom, so a zoomed chart fits as well).
+   * @return {Object|null} {values, nodeY, domainTop, height} like a normal scale, or null when there are none.
+   */
+  function fitPack() {
+    var F = DATA.fit, base = DATA.scales && F && DATA.scales[F.base];
+    if (!base || !F.packs || !F.packs.length) return null;
+    var avail = scroller.clientHeight / zoom, pick = F.packs[0];
+    F.packs.forEach(function (p) { if (p.height <= avail) pick = p; });
+    var values = base.values.slice();
+    if (F.dIndex >= 0) values[F.dIndex] = pick.D;     // only the helper ribbon's width differs from the base scale
+    return { values: values, nodeY: pick.nodeY, domainTop: pick.domainTop, height: pick.height };
+  }
+
+  /**
    * Draw the chart with another ribbon width scale. Only the drawing changes: the counts do not.
-   * @param {string} mode "log", "fit", "sqrt" or "none".
+   * @param {string} mode "log", "ln", "cbrt", "sqrt", "none" or "fit".
    */
   function setScale(mode) {
-    var pk = DATA.scales && DATA.scales[mode];
+    var pk = mode === "fit" ? fitPack() : DATA.scales && DATA.scales[mode];
     if (!pk) return;
     scaleNow = mode;
     scaleMenu.refresh();
     plotBox.style.height = pk.height + "px";
     // The page redraws and its "afterplot" handler re-places the month names and the highlight.
-    Plotly.update(gd, { "link.value": [pk.values], "node.y": [pk.nodeY], "domain.y": [[0, pk.domainTop]] },
+    var done = Plotly.update(gd, { "link.value": [pk.values], "node.y": [pk.nodeY], "domain.y": [[0, pk.domainTop]] },
                   { height: pk.height }, [0]);
+    syncZoomBox();
     showCompass();
+    return done;
+  }
+
+  /** The Fit scale follows the window: pick the layout that fits again (only when it would be a different one). */
+  function refit() {
+    if (scaleNow !== "fit" || snapBusy) return;       // not while a picture is being made: the chart must hold still
+    var pk = fitPack();
+    if (pk && pk.height !== parseFloat(plotBox.style.height)) setScale("fit");
   }
 
   var scaleMenu = makeMenu(document.getElementById("scalemenu"), {
-    face: function () { return "Ribbon width: " + scaleText(scaleNow); },
+    icon: "scale",
+    face: function () { return "Width: " + scaleText(scaleNow); },
     title: "How wide the ribbons are drawn. The numbers do not change.",
     items: function () {
-      return SCALES.filter(function (s) { return DATA.scales && DATA.scales[s[0]]; }).map(function (s) {
-        return { text: s[1], title: s[2], checked: scaleNow === s[0], run: function () { setScale(s[0]); } };
+      var shown = SCALES.filter(function (s) {
+        return s[0] === "fit" ? !!(DATA.fit && DATA.fit.packs && DATA.fit.packs.length) : !!(DATA.scales && DATA.scales[s[0]]);
       });
+      var list = [];
+      shown.forEach(function (s) {
+        if (s[0] === "fit" && list.length) list.push({ sep: true });       // Fit is a different kind of choice: a line before it
+        list.push({ text: s[1], title: s[2], checked: scaleNow === s[0], run: function () { setScale(s[0]); } });
+      });
+      return list;
     }
   });
 
@@ -1958,13 +2117,52 @@ window.__fs = function (DATA) {
     ["skip", "Hide skipped stages", "Hides the ribbons that go from " + skipText + ". No other ribbon is affected."]
   ];
 
-  /** How many kinds of ribbon are hidden now. */
-  function hiddenCount() { return (hid.down ? 1 : 0) + (hid.lateral ? 1 : 0) + (hid.skip ? 1 : 0); }
+  // Three more choices change the list of companies, so every box, ribbon and number changes with them. Python built
+  // one chart for each combination (DATA.variant says which one this page is) and the password screen swaps them.
+  //   Hide Other           leaves out the companies that are in Other now, and hides the Other boxes and their ribbons
+  //   Hide <Pre name>      leaves out the companies of the Pre bucket (the box that starts the chart), whatever it is called
+  //   Hide excluded        ON at first: the companies HubSpot excluded stay out; OFF brings them into the chart
+  var DIMS = DATA.variantDims || { pre: false, other: false, excluded: false, success: false, qualified: false };
+  var preLabel = DATA.preName || "Pre";
+
+  /** How many Show/Hide choices are on now (a hidden kind of ribbon, Other or Pre hidden, the excluded left out). */
+  function hiddenCount() {
+    return (hid.down ? 1 : 0) + (hid.lateral ? 1 : 0) + (hid.skip ? 1 : 0) + (VAR.hideOther ? 1 : 0) +
+           (VAR.hidePre ? 1 : 0) + (DIMS.excluded && !VAR.showExcluded ? 1 : 0) + (VAR.only ? 1 : 0);
+  }
+
+  /**
+   * Swap to the version of the chart that matches the Show/Hide choices. The password screen decrypts that version and
+   * writes it over this page; the choices that are not part of the chart (hidden ribbons, scale, dates, zoom, the selected
+   * company) are left in window.__funnelState and picked up again by the new page.
+   * @param {Object} change The flags to change: any of hidePre, hideOther, showExcluded (0 or 1) and only ("", "success" or "qualified").
+   * @param {Object=} keepHid The ribbon hide choices the new page starts with (default: the ones now).
+   */
+  function switchVersion(change, keepHid) {
+    var v = { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded };
+    for (var f in change) v[f] = change[f];
+    if (v.only) v.hideOther = 0;                       // successes and qualified leads are never in Other, so there is no such version
+    var key = "p" + (v.hidePre ? 1 : 0) + "o" + (v.hideOther ? 1 : 0) + "e" + (v.showExcluded ? 1 : 0) +
+              "m" + (v.only === "success" ? "s" : v.only === "qualified" ? "q" : "n");
+    if (typeof window.__funnelOpen !== "function") { snapMsg.textContent = "This page cannot switch views here."; return; }
+    window.__funnelState = {
+      hid: keepHid || { down: hid.down, lateral: hid.lateral, skip: hid.skip },
+      scale: scaleNow, range: rangeNow, zoom: zoom,
+      selected: current === null ? null : rows[current][2]
+    };
+    document.body.style.cursor = "progress";
+    window.__funnelOpen(key).catch(function () {
+      window.__funnelState = null;
+      document.body.style.cursor = "";
+      snapMsg.textContent = "That view could not be loaded.";
+    });
+  }
 
   var hideMenu = makeMenu(document.getElementById("hidemenu"), {
+    icon: "hide",
     checks: true,
     face: function () { var n = hiddenCount(); return n ? "Show/Hide (" + n + ")" : "Show/Hide"; },
-    title: "Hide kinds of ribbon. Only the picture changes: the numbers, popups and company lists stay the same.",
+    title: "Hide kinds of ribbon, or leave companies out of the chart (Other, " + preLabel + ", Excluded)",
     active: function () { return hiddenCount() > 0; },
     items: function () {
       var list = HIDE.map(function (h) {
@@ -1972,8 +2170,45 @@ window.__fs = function (DATA) {
                  run: function () { hid[h[0]] = !hid[h[0]]; hideMenu.refresh(); applyRibbons(true); } };
       });
       list.push({ sep: true });
-      list.push({ text: "Show everything", title: "Bring back every hidden ribbon", disabled: hiddenCount() === 0, keepOpen: true,
-                  run: function () { hid.down = hid.lateral = hid.skip = false; hideMenu.refresh(); applyRibbons(true); } });
+      list.push({ text: "Hide Other", checked: !!VAR.hideOther, disabled: !DIMS.other || !!VAR.only,
+                  title: VAR.only ? "Not needed: the chart only holds companies that are not in Other" : DIMS.other ? "Leaves out the companies that are in Other now, and hides the Other boxes and the ribbons that touch them. Every number changes."
+                                    : "No company is in Other",
+                  run: function () { switchVersion({ hideOther: VAR.hideOther ? 0 : 1 }); } });
+      list.push({ text: "Hide " + preLabel, checked: !!VAR.hidePre, disabled: !DIMS.pre,
+                  title: DIMS.pre ? "Leaves out every company that starts in " + preLabel + ", the box and its ribbons. Every number changes."
+                                  : "No company starts in " + preLabel,
+                  run: function () { switchVersion({ hidePre: VAR.hidePre ? 0 : 1 }); } });
+      list.push({ text: "Hide excluded companies", checked: DIMS.excluded && !VAR.showExcluded, disabled: !DIMS.excluded,
+                  title: DIMS.excluded ? "On: the " + (DATA.nExcluded || 0).toLocaleString("en-US") + " companies HubSpot has but this chart leaves out stay out. Off: they are drawn in the chart (the older ones in " + preLabel + "). Every number changes."
+                                       : "No company is excluded",
+                  run: function () { switchVersion({ showExcluded: VAR.showExcluded ? 0 : 1 }); } });
+      list.push({ sep: true });
+      [["success", "Show only successes", DIMS.success,
+        "Only the companies the Random success button can pick: created before the Random cut-off date, now an Opp or Customer, started below MQL, and passed through MQL or SQL. Every number changes."],
+       ["qualified", "Show only qualified leads", DIMS.qualified,
+        "Only the companies the Random qualified lead button can pick: created before the Random cut-off date, now in MQL or SQL, and a Subscriber or Lead before. Every number changes."]
+      ].forEach(function (o) {
+        list.push({ text: o[1], checked: VAR.only === o[0], disabled: !o[2] && VAR.only !== o[0],
+                    title: o[2] || VAR.only === o[0] ? o[3] : "No company matches yet",
+                    run: function () { switchVersion({ only: VAR.only === o[0] ? "" : o[0] }); } });
+      });
+      list.push({ sep: true });
+      list.push({ text: "Show everything", title: "Bring back every hidden ribbon, Other and " + preLabel + ", and show the excluded companies too",
+                  disabled: hiddenCount() === 0,
+                  run: function () {
+                    var needsSwitch = VAR.hideOther || VAR.hidePre || VAR.only || (DIMS.excluded && !VAR.showExcluded);
+                    var none = { down: false, lateral: false, skip: false };
+                    if (needsSwitch) { switchVersion({ only: "", hideOther: 0, hidePre: 0, showExcluded: DIMS.excluded ? 1 : 0 }, none); return; }
+                    hid.down = hid.lateral = hid.skip = false; hideMenu.refresh(); applyRibbons(true);
+                  } });
+      list.push({ text: "Back to the opening view", title: "Hide downward movement and the excluded companies, show everything else",
+                  disabled: hid.down && !hid.lateral && !hid.skip && !VAR.hideOther && !VAR.hidePre && !VAR.only && !(DIMS.excluded && VAR.showExcluded),
+                  run: function () {
+                    var needsSwitch = VAR.hideOther || VAR.hidePre || VAR.only || (DIMS.excluded && VAR.showExcluded);
+                    var start = { down: true, lateral: false, skip: false };
+                    if (needsSwitch) { switchVersion({ only: "", hideOther: 0, hidePre: 0, showExcluded: 0 }, start); return; }
+                    hid.down = true; hid.lateral = hid.skip = false; hideMenu.refresh(); applyRibbons(true);
+                  } });
       return list;
     }
   });
@@ -2062,7 +2297,8 @@ window.__fs = function (DATA) {
       var col = nodeColumn(i);
       if (col === undefined) continue;                          // the helper boxes stay as they are
       nx[i] = colX[col];
-      if (!columnShown(col)) { nc[i] = "rgba(0,0,0,0)"; nl[i] = ""; }
+      var lv = idxKey[i];
+      if (!columnShown(col) || (VAR.hideOther && lv && lv[1] === DATA.otherLevel)) { nc[i] = "rgba(0,0,0,0)"; nl[i] = ""; }
     }
     // The count blocks, month names and dotted guide lines move with their columns (two text blocks and one line each).
     var ly = {}, anns = gd.layout.annotations || [], shp = gd.layout.shapes || [];
@@ -2080,7 +2316,8 @@ window.__fs = function (DATA) {
     }
     // The chart keeps the same width rule: at least minColPx for every column (and the empty one), else the window's width.
     var need = (nVis + 1) * DATA.minColPx, wpx = need > DATA.wideAtPx ? need : null;
-    wrap.style.width = plotBox.style.width = wpx === null ? "100%" : wpx + "px";
+    widthPx = wpx;
+    syncZoomBox();
     // Plotly cannot be told "no width" with a null (it raises an error), so the width is removed from the layout
     // by hand and the chart is told to size itself to the window again.
     if (wpx === null) { delete gd.layout.width; ly.autosize = true; } else { ly.width = wpx; ly.autosize = false; }
@@ -2124,7 +2361,69 @@ window.__fs = function (DATA) {
     inp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); applyCustom(); } });
   });
 
+  // The Copy funnel menu: the same periods as Dates (plus Current month, the default, and All months).
+  var cpBox = el("div", "ddcustom", "");
+  var cpFrom = el("input", ""), cpTo = el("input", ""), cpMsg = el("div", "ddmsg", "");
+  cpFrom.type = "date"; cpTo.type = "date";
+  cpFrom.setAttribute("aria-label", "Copy from date"); cpTo.setAttribute("aria-label", "Copy to date");
+  var cpApply = el("button", "ddapply", "Copy");
+  cpApply.type = "button";
+  cpBox.appendChild(el("div", "ddcusthead", "Custom range"));
+  var cpRow1 = el("label", "ddcustrow", "From"), cpRow2 = el("label", "ddcustrow", "To");
+  cpRow1.appendChild(cpFrom); cpRow2.appendChild(cpTo);
+  cpBox.appendChild(cpRow1); cpBox.appendChild(cpRow2);
+  cpBox.appendChild(cpApply); cpBox.appendChild(cpMsg);
+
+  /** Copy the custom range when it holds at least one month of the chart. */
+  function copyCustom() {
+    var lo = boxDay(cpFrom), hi = boxDay(cpTo);
+    if (lo === null || hi === null) { cpMsg.textContent = "Choose both dates."; return; }
+    if (lo > hi) { cpMsg.textContent = "The first date is after the last date."; return; }
+    if (!monthsInside(lo, hi)) { cpMsg.textContent = "No month of this chart falls inside these dates."; return; }
+    cpMsg.textContent = "";
+    copyNow = { id: "custom", text: dayText(lo) + " to " + dayText(hi), lo: lo, hi: hi };
+    copyFunnel(copyNow);
+    copyMenu.close(true);
+  }
+  cpApply.addEventListener("click", copyCustom);
+  [cpFrom, cpTo].forEach(function (inp) {
+    inp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); copyCustom(); } });
+  });
+
+  copyMenu = makeMenu(document.getElementById("copymenu"), {
+    icon: "copy",
+    split: function () { copyFunnel(copyNow); },
+    face: function () { return copyMsg || "Copy: " + (copyNow ? copyNow.text : "Current month"); },
+    title: function () {
+      var n = copyMonths(copyNow).filter(Boolean).length;
+      return "Copy the funnel numbers as text (" + (copyNow ? copyNow.text : "the newest month only") + ", " + n + (n === 1 ? " month" : " months") + "). The arrow chooses the period.";
+    },
+    items: function () {
+      var K = MONTHS.length;
+      var list = [
+        { text: "Current month", note: MONTHS[K - 1], title: "Only the newest month of the chart (the default)",
+          checked: copyNow === null, run: function () { copyNow = null; copyFunnel(null); } },
+        { text: "All months", note: K + (K === 1 ? " month" : " months"), title: "Every month of the chart",
+          checked: !!copyNow && copyNow.id === "all", run: function () { copyNow = { id: "all", text: "All months", lo: null, hi: null }; copyFunnel(copyNow); } },
+        { sep: true }
+      ];
+      datePresets().forEach(function (p) {
+        if (!p || p[2] === null) { if (!p) list.push({ sep: true }); return; }   // All is already above
+        var n = monthsInside(p[2], p[3]);
+        list.push({ text: p[1], note: n ? n + (n === 1 ? " month" : " months") : "none on the chart",
+                    title: dayText(p[2]) + " to " + dayText(p[3]), checked: !!copyNow && copyNow.id === p[0], disabled: n === 0,
+                    run: function () { copyNow = { id: p[0], text: p[1], lo: p[2], hi: p[3] }; copyFunnel(copyNow); } });
+      });
+      if (!cpFrom.value) { cpFrom.value = dayIso(DATA.monthStartDays[0]); cpTo.value = dayIso(DATA.monthEndDays[K - 1]); }
+      cpBox.className = "ddcustom" + (copyNow && copyNow.id === "custom" ? " on" : "");
+      list.push({ sep: true });
+      list.push({ node: cpBox });
+      return list;
+    }
+  });
+
   var rangeMenu = makeMenu(document.getElementById("datesmenu"), {
+    icon: "dates",
     face: function () { return "Dates: " + (rangeNow ? rangeNow.text : "All"); },
     title: function () {
       if (!rangeNow) return "Show only the months inside a date range (the numbers do not change)";
@@ -2153,9 +2452,22 @@ window.__fs = function (DATA) {
     }
   });
 
+  // --- The LeadCoverage logo at the right end of the heading line links to the agency home page ---
+  var hLogo = document.getElementById("hlogo");
+  if (hLogo && DATA.agencyLogo && /^https?:\/\//i.test(DATA.agencyLink || "")) {
+    var hImg = hLogo.querySelector("img");
+    hImg.onerror = function () { hLogo.hidden = true; };
+    hImg.src = DATA.agencyLogo;
+    hLogo.href = DATA.agencyLink;
+    hLogo.target = "_blank";
+    hLogo.rel = "noopener noreferrer";
+    hLogo.title = "Open " + DATA.agencyLink.replace(/^https?:\/\//i, "") + " in a new window";
+    hLogo.hidden = false;
+  }
+
   // --- The "excluded from this graph" note in the heading is a link that lists those companies ---
   var exNote = document.getElementById("excluded");
-  if (exNote && exNote.textContent.trim()) {
+  if (exNote && exNote.textContent.trim() && !VAR.showExcluded) {
     var exLink = el("a", "", exNote.textContent);
     exLink.href = "#";
     exLink.title = "Click to list these companies and why each one is left out";
@@ -2208,12 +2520,25 @@ window.__fs = function (DATA) {
         } else openStage(p.pointNumber);
       });
       // Every time Plotly redraws, hide the helpers again and re-draw the highlight.
-      gd.on("plotly_afterplot", function () { hideDummies(); placeMonthRow(); setTimeout(draw, 50); });
+      gd.on("plotly_afterplot", function () { hideDummies(); syncZoomBox(); placeMonthRow(); setTimeout(draw, 50); });
       // Re-draw the highlight when the browser window changes size.
       window.addEventListener("resize", function () { setTimeout(draw, 300); });
       // The chart is ready: give it the dark look when that is the remembered choice.
       chartReady = true;
       if (dark) applyLook();
+      // Pick up what the page before left (a switch of version) and apply the opening choices.
+      syncZoomBox();
+      if (carried && carried.zoom && carried.zoom !== 1) setZoom(carried.zoom);
+      if (carried && carried.range) applyRange(carried.range); else if (VAR.hideOther) applyRange(null);
+      if (scaleNow !== DATA.scale || scaleNow === "fit") setScale(scaleNow);   // the figure is drawn with DATA's base scale
+      if (hid.down || hid.lateral || hid.skip) applyRibbons(true);               // downward movement starts hidden
+      hideMenu.refresh();
+      if (carried && carried.selected) {
+        for (var ci = 0; ci < rows.length; ci++) {
+          if (rows[ci][2] === carried.selected) { q.value = rows[ci][0] || rows[ci][1]; matches = search(q.value).all; choose(ci); break; }
+        }
+      }
+      document.body.style.cursor = "";
     }
   }, 100);
 };
