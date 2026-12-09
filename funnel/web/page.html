@@ -10,47 +10,29 @@
 <!-- Header: the title, then ONE line: the excluded-companies note and the credit line (mailto link + creation time). -->
 <div id="head">
   <h1>__HEADING__</h1>
-  <!-- The search box sits in the header line, between the title and the note. -->
+  <div id="meta"><span id="excluded">__EXCLUDED__</span><span id="credit" data-picture="__PICTURE_CREDIT__">Created by <a href="mailto:__EMAIL__">__CREATED_BY__</a> on __CREATED_AT__</span></div>
+</div>
+<!-- Toolbar: search box with suggestion list, the three buttons, and the info text. -->
+<div id="bar">
   <div id="searchrow">
     <input id="q" type="text" placeholder="Search company name or domain, then press Enter" autocomplete="off">
     <div id="sug"></div>
   </div>
-  <!-- The light/dark button and the status message, small, beside the search box. -->
-  <div id="hbtns">
-    <button id="theme" type="button" aria-pressed="false" title="Switch the page to dark colors" aria-label="Switch between light and dark colors"><span class="themeicon"></span><span id="themelabel"></span></button>
-    <span id="snapmsg"></span>
-  </div>
-  <div id="meta"><span id="excluded">__EXCLUDED__</span><span id="credit" data-picture="__PICTURE_CREDIT__">By <a href="mailto:__EMAIL__">__CREATED_BY__</a>__FORCLIENT__ on __CREATED_AT__</span></div>
-  <!-- The LeadCoverage logo, a link to the agency home page (filled in by the page code; hidden when there is no logo or address). -->
-  <a id="hlogo" hidden><img alt="LeadCoverage" referrerpolicy="no-referrer"></a>
-</div>
-<!-- Toolbar: search box with suggestion list, the buttons and menus, and the info text. -->
-<div id="bar">
-  <button id="help" type="button" title="Help / Info: what everything on this page does" style="padding:0 12px;font-size:14px;line-height:1;margin-left:3px;cursor:pointer" onclick="document.getElementById('helpdlg').showModal()"><svg class="bicon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v3.6"/><circle cx="8" cy="4.9" r=".5" fill="currentColor"/></svg>Help</button>
-  <!-- The four drop-down menus are built by the page code inside the empty spans (Random is a split button: the button
-       picks, the arrow opens the list of kinds). -->
-  <span id="randmenu"></span>
-  <span id="clearmenu"></span>
-  <span id="copymenu"></span>
-  <span id="datesmenu"></span>
-  <span id="hidemenu"></span>
-  <!-- The deal pipeline button: Open deal pipeline, or Close deal pipeline while it is open (hidden when there is no deals export). -->
-  <button id="dealbtn" type="button" hidden></button>
-  <span id="scalemenu"></span>
-  <!-- Zoom: smaller, fit the whole chart in the window, back to 100%, bigger. -->
-  <span id="zoombox" role="group" aria-label="Zoom"><button id="zout" type="button" title="Zoom out" aria-label="Zoom out">&minus;</button><button id="zfit" type="button" title="Zoom so the whole chart is in view (fit)" aria-label="Fit the whole chart in the window"><svg class="bicon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5"/></svg></button><button id="zval" type="button" title="The chart is at 100%"><svg class="bicon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg><span id="zvaltxt">100%</span></button><button id="zin" type="button" title="Zoom in" aria-label="Zoom in">+</button></span>
+  <button id="rand">Random</button>
+  <button id="success">Random success</button>
+  <button id="clear">Clear</button>
+  <!-- Camera button: saves a picture of the page (hidden until a company is selected). -->
+  <button id="snap" title="Save a picture of this page">&#128247;</button><span id="snapmsg"></span>
   <div id="info"></div>
 </div>
 <!-- The chart box: the scrolling chart (inserted by Python) with the frozen month row and the empty highlight
      overlay on top of it, and the compass arrows floating over its bottom right corner. -->
 <div id="graphbox">
-  <div id="scroller">
+  <div id="scroller"><div id="wrap" style="__WRAPSTYLE__">
     <div id="months"></div>
-    <div id="zoomhost"><div id="wrap" style="__WRAPSTYLE__">
-      __PLOT__
-      <svg id="ov"></svg>
-    </div></div>
-  </div>
+    __PLOT__
+    <svg id="ov"></svg>
+  </div></div>
   <!-- Compass: each arrow scrolls the chart to its top-most (N), left-most (W), bottom-most (S) or right-most (E) position. -->
   <div id="compass">
     <button id="cn" title="Go to the top (north)" aria-label="Go to the top"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 L14.5 13 H1.5 Z" fill="currentColor"/></svg></button>
@@ -64,16 +46,13 @@
   <div id="modal">
     <div id="mhead"><span id="mtitle"></span><button id="mclose">&times;</button></div>
     <!-- The switch between the three groups of companies (hidden for the Pre bucket box). -->
-    <div id="mmode"><button class="mmode on" id="mnow"></button><button class="mmode" id="mever"></button><button class="mmode" id="mnew"></button><button class="mmode" id="mshort"></button></div>
-    <!-- Deal stage boxes only: the switch between the list of Companies (Logos) and the list of Deals (made by the page code). -->
-    <div id="mkind" style="display:none"></div>
+    <div id="mmode"><button class="mmode on" id="mnow"></button><button class="mmode" id="mever"></button><button class="mmode" id="mshort"></button></div>
     <!-- Sorting: what to sort by, and ascending (Ascd) or descending (Desc). -->
     <div id="msort">
       <span class="slabel">Sort by</span>
       <button class="sbtn on" id="sname" title="Alphabetically company name">Lexical</button>
       <button class="sbtn" id="screated" title="By the date the company was created">Created</button>
       <button class="sbtn" id="sentered" title="By the date the company entered this stage">Entered Stage</button>
-      <button class="sbtn" id="shigh" title="By the highest stage the company has reached by the end of this month">Highest Stage</button>
       <span class="sgap"></span>
       <button class="sbtn on" id="sasc" title="Ascending">Ascd</button>
       <button class="sbtn" id="sdsc" title="Descending">Desc</button>
@@ -83,7 +62,6 @@
     <div id="mshow">
       <span class="slabel">Show only:</span>
       <span id="mchecks"></span>
-      <span id="mdealchecks" style="display:none"></span>
       <button class="sbtn" id="mall" title="Tick every box">Select All</button>
       <button class="sbtn" id="mnone" title="Untick every box">Select None</button>
     </div>
@@ -91,162 +69,6 @@
     <div id="mlist"></div>
   </div>
 </div>
-<!-- Help / Info window (a native dialog: Escape, the X or a click outside closes it). -->
-<style>
-  #helpdlg { width: 700px; max-width: 94vw; max-height: 84vh; padding: 0; border: 1px solid var(--border); border-radius: 10px;
-             background: var(--panel); font: 14px/1.45 Arial, Helvetica, sans-serif; color: var(--text); }
-  #helpdlg::backdrop { background: rgba(0, 0, 0, .45); }
-  #helpdlg .hhead { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center;
-                    padding: 10px 18px; background: var(--head-bg); border-bottom: 1px solid var(--line); font-size: 16px; }
-  #helpdlg .hhead button { border: 0; background: none; color: var(--muted); font-size: 26px; line-height: 1; cursor: pointer; }
-  #helpdlg .hhead button:hover { color: var(--text); }
-  #helpdlg .hbody { padding: 2px 18px 16px; }
-  #helpdlg .hintro { margin: 12px 0 8px; color: var(--muted); }
-  #helpdlg .hall { margin-left: 8px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
-  #helpdlg details { border-bottom: 1px solid var(--line); }
-  #helpdlg summary { cursor: pointer; padding: 9px 2px; font-size: 15px; font-weight: bold; color: var(--accent-text); }
-  #helpdlg summary:hover { text-decoration: underline; }
-  #helpdlg details[open] > summary { padding-bottom: 4px; }
-  #helpdlg details > p { margin: 4px 0 8px 14px; }
-  #helpdlg details > .ex { margin-left: 14px; }
-  #helpdlg ul { margin: 4px 0 0; padding-left: 20px; }
-  #helpdlg li { margin: 3px 0; }
-  #helpdlg .ex { background: var(--ex-bg); border-left: 3px solid var(--accent); padding: 6px 10px; margin: 8px 0; }
-</style>
-<dialog id="helpdlg" onclick="if (event.target === this) this.close()">
-  <div class="hhead"><b>Help / Info: how to use this page</b><button type="button" title="Close" onclick="document.getElementById('helpdlg').close()">&times;</button></div>
-  <div class="hbody">
-    <p class="hintro">Click a heading to open it. Every section starts closed.
-      <button type="button" class="hall" onclick="document.querySelectorAll('#helpdlg details').forEach(function(d){d.open=true})">Open all</button>
-      <button type="button" class="hall" onclick="document.querySelectorAll('#helpdlg details').forEach(function(d){d.open=false})">Close all</button></p>
-
-    <details><summary>What you are looking at</summary>
-      <p>Each column is the end of one month. Each coloured box is a lifecycle stage, for example Sub, Lead, MQL, SQL, Opp and Cust. The first stage uses the name that company's HubSpot gives it, such as Prospect or Target. The ribbons between the boxes show how companies moved from one month end to the next.</p>
-      <p>The lowest box, Other, holds companies that are unqualified, internal, partners and so on. A company that moves into Other shows as a dark "moved down" ribbon, and one that comes back out is a normal "moved up" ribbon.</p>
-      <p>The first column on the left holds companies that were created before the chart starts. Its label tells you what it contains.</p>
-    </details>
-
-    <details><summary>The two numbers in every box</summary>
-      <p>Every box shows two numbers, for example <b>287</b> and <b>(300)</b>. The first is how many companies are IN that stage at the end of the month. The bracketed number is how many have EVER been in that stage up to and including that month, so it never goes down.</p>
-      <p>Above each month you see how many companies are new that month, how many were carried over from earlier months, and the total.</p>
-      <p>If a short orange note appears under a month name, it explains something that happened that month, such as a bulk import, so the jump is not read as growth. Some stage boxes also show a short description when you hover over them.</p>
-    </details>
-
-    <details><summary>Ribbons: colours, hover and click</summary>
-      <p>Grey means the companies stayed in the same stage. A colour means they moved up. Dark grey means they moved down (light grey in dark mode).</p>
-      <p>Hover over a ribbon to see the exact number of companies. Click a ribbon to list the companies that made that move between two month ends, or from the first column into a stage. The window says whether they stayed, moved up or moved down.</p>
-      <p>Ribbon widths are scaled so small groups stay visible (see Ribbon width), so compare the numbers, not the widths. Use Show/Hide to take a kind of ribbon off the picture.</p>
-    </details>
-
-    <details><summary>Search for a company</summary>
-      <p>Type part of a company name or domain in the search box. Suggestions appear as you type. Click one, or press Enter to take the best match. Press Esc to clear everything.</p>
-      <p>A panel appears with the company's logo, its name (a link to its HubSpot record), domain, Record ID, created date, current stage and extra details such as owner, industry and recent activity. Blank values are left out. The <b>Minimize details</b> button at the bottom of the panel folds it down to the name line, and <b>Expand details</b> opens it again.</p>
-      <p>The month-end path lists the stage the company was in at the end of each month. Stages it only passed through during a month are marked "passed through".</p>
-      <p>A pink line follows the company's journey box by box on the chart. Stages it passed through inside a month are outlined as well.</p>
-    </details>
-
-    <details><summary>Clear</summary>
-      <p>The button resets <b>everything</b> to the way the page opened: no selected company, the Random button on Random success, all months in Dates, the opening Show/Hide choices (downward ribbons hidden, deal pipeline closed, no gap), the opening ribbon width and 100% zoom. If a Show/Hide choice had loaded another version of the chart, the opening version is loaded again.</p>
-      <p>The arrow opens a list that resets one part at a time: <b>Selected company</b>, <b>Random success</b>, <b>Date filter</b>, <b>Show/Hide</b>, <b>Ribbon width</b> and <b>Zoom</b>. A part that is already at its opening value is greyed out. <b>None</b> at the bottom of the Random menu removes the selected company only. The Export choices are not part of Clear.</p>
-      <p>At the bottom of the same list, <b>Anonymize all data</b> hides every company, client, owner, source, deal and deal stage name, domain, logo, link, Record ID and deal amount, so the page can be shown or captured safely. Capital letters become X, lower-case letters x, numbers # and punctuation -. Dates and all stage movement stay. The heading says &ldquo;Created by an external agency&rdquo;, the e-mail address and every link are switched off, and Pre-LeadCoverage reads Pre-Engagement. The choice lasts only while the page is open and stays on when you change views or press Clear; <b>Show real data</b> (the same list item) brings everything back.</p>
-    </details>
-
-    <details><summary>Random (button with an arrow)</summary>
-      <p>The button picks a company and shows its journey. Click it again for another one. The arrow opens a list of kinds, and choosing a kind picks one straight away and keeps that kind on the button. The button starts on Random success.</p>
-      <p>The list runs <b>Random</b>, <b>Random ascension</b>, <b>Random qualified lead</b>, then <b>Random success</b> at the bottom (with deals loaded, <b>Random Deal</b> sits just above Random success). <b>Random</b> picks any company on the chart, every company with the same chance, and never the same one twice in a row. <b>Random ascension</b> picks a company that is in a higher stage now than the stage it started in. <b>Random qualified lead</b> picks a company that is in MQL or SQL right now and was a Subscriber or Lead before. <b>Random success</b> picks a company that is now an Opportunity, a Customer or in a deal pipeline (any stage except Closed Lost), started below MQL, and passed through MQL or SQL (one of them is enough). One that went to Other and came back can still qualify, but one that is in Other now cannot.</p>
-      <p>Random success and Random qualified lead only use companies created before a cut-off date that was set when the page was built (the first day of the month the page was built in, unless it was changed in the start window). A kind with no matching company is greyed out.</p>
-    </details>
-
-    <details><summary>Export (button with a list)</summary>
-      <p>Press <b>Export</b> to open the list. Choose a <b>Format</b>, choose <b>What</b> to export, then press the <b>Export</b> button at the bottom of the list. Nothing is exported until then.</p>
-      <p><b>Format:</b> <b>Copy to Clipboard</b> copies text you can paste into an email or document. <b>CSV</b> saves a .csv file (one company per line for the detailed lists, with every detail as a column and blank cells where a company has no value). <b>TXT</b> saves the same text as the clipboard as a .txt file. <b>MD</b> saves a Markdown table. <b>Image</b> saves a picture of the page (the old camera button, it works with or without a selected company).</p>
-      <p><b>What:</b> <b>Funnel</b> is the funnel numbers month by month (the old Copy funnel): the first stage, Lead, MQL, SQL, Opp and Customer, how many companies have ever been in each stage, and in brackets how many were added that month. By default only the Current month is exported (or Same as Dates when Dates has a range); the list of months under Funnel chooses another period, and <b>Include the deal stages</b> adds the deal pipeline stages. <b>Detailed Success</b> lists every company that matches Random success: Customer first, then the deal pipeline stages (highest stage first), then Opportunity; inside each group the newest stage entry comes first. Every company has all its details (and its deals). Untick a pipeline under <b>Deal pipelines to include</b> to leave out the companies that are in a stage of that pipeline now. <b>Detailed Qualified Leads</b> lists the Random qualified lead companies (SQL, then MQL). <b>Detailed Success + QL</b> lists the success companies, then the qualified leads. The detailed lists use the same rules and cut-off date as Random success and the Show only choices in Show/Hide.</p>
-      <p>The funnel export follows the Show/Hide company choices (Hide Other, Hide Pre, Hide excluded companies), because those change which companies are counted.</p>
-    </details>
-
-    <details><summary>Dates</summary>
-      <p>Chooses which months the chart shows. The data is organised by month, so the choices are whole months counted back from the newest month on the chart: <b>This month</b>, <b>Last 2 months</b>, <b>Last 3 months</b>, <b>Last 4 months</b>, <b>Last 6 months</b>, <b>Last 12 months</b> and <b>All time</b> (the default).</p>
-      <p>The months left are spread across the chart. The first column (companies created before the chart starts) only stays when the first month does. A choice with no month of the chart inside it is greyed out.</p>
-      <p><b>Custom months</b> at the bottom takes a From month and a To month, picked from drop-downs that list only the months of the chart (a day cannot be picked). Only the columns change: the boxes, the numbers, the lists and the Funnel export stay the same.</p>
-    </details>
-
-    <details><summary>Show/Hide</summary>
-      <p>Hides things so the rest is easier to see. Tick as many as you like. The button turns blue and shows how many are switched on. Hide downward movement is ON when the page opens, so you start with the dark grey ribbons out of the way.</p>
-      <p><b>Picture only.</b> <b>Hide downward movement</b> hides the dark grey ribbons (companies moving back down the funnel). <b>Hide lateral movement</b> hides the light grey ribbons (companies that stayed in the same stage). <b>Hide skipped stages</b> hides only the ribbons that go from the first stage or Lead straight to Opp or Customer. These three only change the picture. Every number, popup and list stays the same, and a hidden ribbon cannot be hovered or clicked.</p>
-      <p><b>Changes who is counted.</b> <b>Hide Other</b> removes every company that is in the Other stage now, with its boxes and ribbons. <b>Hide Pre-LeadCoverage</b> removes every company that started before LeadCoverage, even if you renamed that stage. <b>Hide excluded companies</b> is ticked by default; untick it to bring the excluded companies into the graph. Because these change which companies are counted, every total, popup and list is recalculated. The page swaps to the matching prepared view and keeps your selected company, zoom, dates, ribbon width and ribbon hides.</p>
-      <p><b>Show both success and QL</b> keeps the companies of both lists together. <b>Show only successes</b> and <b>Show only qualified leads</b> keep only the companies that the Random success and Random qualified lead buttons can pick (the same rule, including the cut-off date: companies created before it). Show only successes keeps companies that are now an Opp, a Customer or in a deal pipeline (not Closed Lost), started below MQL, and passed through MQL or SQL. Show only qualified leads keeps companies that are now in MQL or SQL and were a Subscriber or Lead before. Choose one again to switch it off. Only one of these three can be on at a time: choosing one switches the others off. Every box, ribbon, total, popup and list is recalculated for those companies only, and the Funnel export uses those numbers. Hide Other is greyed out while one of them is on, because these companies are never in Other. A choice with no matching company is greyed out.</p>
-      <p><b>Show everything</b> switches every hide off, including Show only, and shows the excluded companies too. <b>Back to the opening view</b> returns to the way the page first opened. A choice that would change nothing for this account is greyed out.</p>
-    </details>
-
-    <details id="helpdeals"><summary>Deal Pipeline (when a deals export was loaded)</summary>
-      <p>Deals sit between Opportunity and Customer. A company becomes an Opportunity, its deal then moves up its pipeline, and when a deal closes won (or the company becomes a Customer) the company moves into the Customer boxes. Deals are matched to companies by the export's own association when it has one, otherwise by company name or domain (a deals export that has the Associated Company IDs column is much more reliable). A deal with no company becomes a temporary company, shown with "Temporary company" in its details.</p>
-      <p><b>Closed and open.</b> The button <b>Open deal pipeline</b> in the toolbar (beside Show/Hide) opens the deal pipeline, and the same button then says <b>Close deal pipeline</b>. Closed, all deals are one teal <b>Deal Pipeline</b> box per month between Opportunity and Customer. Open, every deal pipeline is its own box per month, and every ribbon keeps running through these boxes. Closing the deal pipeline only folds the deals into fewer boxes, the deals still exist. Opening or closing swaps to the other version of the chart and keeps the selected company.</p>
-      <p><b>Pipelines.</b> Every pipeline starts collapsed: one box per month that sums up the pipeline, with the ribbons running through it. Click a pipeline name (or its item in Show/Hide) to open it into its stages, from the lowest (Closed Lost) up to Closed Won, and click again to collapse it. A pre-sales pipeline is drawn below the sales pipeline. A deal or company that moves from one pipeline to another gets a ribbon from the old pipeline to the new one (this uses the stage dates HubSpot keeps for the earlier pipeline, so it needs those date columns in the deals export). Opportunity and Customer come only from the company's lifecycle stage: a deal never makes a company an Opportunity, and a closed-won deal never makes it a Customer.</p>
-      <p><b>The numbers in a deal stage box.</b> Four numbers: <b>Logos X</b> (companies with a deal in the stage), <b>(xx)</b> (companies that have ever been in it), <b>Deals Y</b> (deals in the stage) and <b>[yy]</b> (deals that have ever been in it). The company numbers at the top of the chart stay the company numbers; the deal numbers are shown on the strip and bar.</p>
-      <p><b>Selecting a Company.</b> When the selected company has deals, the deal pipeline opens by itself with only the pipelines that company passed through open, and closes again when you press Clear. A company with no deals closes the deal pipeline. Random success and Random Deal open the right stages too, then zoom to 100% and scroll to the company's most recent stage. The pink line follows its first deal; other deals are teal lines that rejoin the pink line when they close. If the first deal closed lost, the pink line moves to a won deal, then the open deal furthest up, then the lost one. A teal double bar means the company became a Customer without that deal ever closing won. The company panel adds one line per deal, and [Deal1] [Deal2] links (oldest first) open each deal in HubSpot. The domain name links to the website. All HubSpot and website links open in a tab behind this page.</p>
-      <p><b>Deal stage popups.</b> Click a deal stage box for the <b>Company list</b> or the <b>Deal list</b> (sort, filter and click-through work like the company list). A large teal dot marks an open deal with no sales activity, no next step and no future date. Every stage popup also shows Lead status and # Deals (the company property Number of Associated Deals) when the export has them. The Now boxes read Now Cust, Now C/W (a Customer with a closed-won deal), Now Deal, Now C/L (deal closed lost), Now Opp (no deal), then the lower stages.</p>
-      <p><b>Show/Hide.</b> <b>Only companies with deals</b> and <b>Only companies with closed-won deals</b> keep just those companies (every number changes). <b>Gap between stages</b> (on at first) leaves a gap between one stage and the next, and more between pipelines. <b>Deals without connected companies</b> (off at first) leaves out the deals that match no company; turn it on to draw them, each with a temporary company named after the deal. It is available with the usual Show/Hide choices only, and Python builds an extra copy of the chart for it. <b>Random Deal</b> picks a deal at random and shows its Company. <b>Include the deal stages</b> in the Export menu adds the deal stages to the funnel export.</p>
-    </details>
-    <details><summary>Ribbon width</summary>
-      <p>Changes how wide the ribbons and boxes are drawn. The numbers in the hover text and popups are always the real counts.</p>
-      <p><b>Log</b> (base 10) and <b>Natural log</b> (ln of the count plus 1) squeeze big and small groups together the most. They differ in the base, and the plus 1 gives a single company a visible width. <b>Cube root</b> sits between the logs and Square root. <b>Square root</b> is gentler still. <b>True size</b> draws every group at its real proportion.</p>
-      <p><b>Fit</b> uses the natural log widths and picks the largest layout that fits all the ribbons into the chart area you can see, so you do not need to scroll up and down. It re-fits when you resize the window or change the zoom. Do not confuse it with the Fit button next to the zoom, which fits the chart's width.</p>
-    </details>
-
-    <details><summary>Zoom: [-] [fit] [100%] [+]</summary>
-      <p><b>-</b> and <b>+</b> make the chart smaller or bigger in steps. <b>fit</b> sets the zoom so the whole chart width fits the window. The percentage shows the current zoom, and clicking it goes back to 100%.</p>
-      <p>Zoom works with everything else: hover, click, the pink line, Dates and Ribbon width. A saved picture uses the chart as it is on screen.</p>
-    </details>
-
-
-    <details><summary>Dark mode</summary>
-      <p>Switches the whole page and the chart to dark colors. The small half-filled circle button beside the search box switches between the two. The choice is remembered in this browser.</p>
-      <p>In dark mode the grey ribbons are drawn lighter so they can be seen (moved-down ribbons are light grey instead of dark grey) and the colored ribbons are a little more solid.</p>
-    </details>
-
-    <details><summary>The heading line</summary>
-      <p>The page title is on the left. On the same line, on the right, a note says how many companies are excluded (\"N excluded\") and when the page was created and by whom. At the far right the LeadCoverage logo is a link to the LeadCoverage home page (it opens in a new window). When excluded companies are switched on, the note says they are shown instead.</p>
-      <p>The excluded note is a link: click it to list those companies and why each one is left off (see the next section).</p>
-    </details>
-
-    <details><summary>Companies that are not on the chart</summary>
-      <p>Click the "N excluded" note to list those companies and the reason each one is left off.</p>
-      <p>The window has the same tools as a stage box: filter, sort (Lexical or Created) and the Show only boxes (here they are all ticked, Now Other too). Click a name to see its details and why it is not on the chart. There is no journey line because it has none.</p>
-    </details>
-
-    <details><summary>Click a box to list its companies</summary>
-      <p>Click any stage box. A window lists the companies, with how many there are. Click a company's name to close the list and see its journey on the chart.</p>
-      <p>The switch at the top chooses the group: <b>in the stage at month end</b> (the first number), <b>ever been in the stage</b> (the bracketed number, including companies that have since moved on), <b>new this month</b> (entered the stage during the month shown, whether or not it is still there), or <b>only in stage for this month</b> (entered during the month and left by the end of the next month, with the day it left shown).</p>
-      <p><b>Sort by</b>: Lexical (A to Z by name), Created (create date), Entered Stage (date it entered the stage) or Highest Stage (the highest stage it has reached by the end of that month), then Ascd or Desc. A list starts sorted by Entered Stage, newest first. The filter box narrows the list by name or domain as you type.</p>
-      <p><b>Show only</b>: tick the stages companies are in NOW (Now Opp, Now Cust, Now SQL and so on). Tick several to see any of them. <b>Now Higher</b> and <b>Now Lower</b> (before Now Other) tick or untick, in one go, every box above or below the stage you clicked (Now Other is not part of either). They show a dash when only some of those boxes are ticked. In the Deal list the same two boxes keep deals whose current stage is higher or lower than the one you clicked; deals now in the stage itself always stay. Select All and Select None tick or untick every box. Now Other starts unticked, except in the list of the Other box itself and of ribbons into or out of it; tick it to include those companies.</p>
-      <p>A red asterisk after a name means the company entered that stage during the month shown. The first column's box (and a clicked ribbon) lists its companies only, without the group switch, sorted A to Z because there is no entry date to sort by.</p>
-    </details>
-
-    <details><summary>Moving around the chart</summary>
-      <p>Use the scroll bars, your mouse wheel or trackpad. The four round arrows in the bottom right corner jump to the top, left, bottom or right edge of the chart. The chart starts at the top right so the newest months are in view.</p>
-      <p>The month names stay at the top while you scroll up and down.</p>
-    </details>
-
-    <details><summary>Keyboard</summary>
-      <p>Every menu works with the keyboard: Tab to the button, then Down arrow to open, Up and Down to move, Enter to choose, Esc to close. In a split button (Random) the main button acts and the arrow button opens the list.</p>
-    </details>
-
-    <details><summary>Examples of what you might want to do</summary>
-      <div class="ex"><b>Paste this month's funnel into an email.</b> Open Export, leave Copy to Clipboard and Funnel chosen, press Export. It copies the newest month. Paste it into your email.</div>
-      <div class="ex"><b>Paste last quarter's funnel, month by month.</b> Open Export, choose Funnel, pick the months you want under Funnel months, then press Export. Each month is copied, newest first.</div>
-      <div class="ex"><b>See all MQLs that are now deals.</b> Click the MQL box in the latest month and choose "ever been in the stage". Under Show only, click Select None, then tick Now Opp (and Now Cust if you count customers). The list shows only those companies, with the count.</div>
-      <div class="ex"><b>See how many companies moved from MQL to SQL between two months.</b> Click the ribbon that joins the MQL box in the first month to the SQL box in the next month. The window lists exactly those companies, with the count. For a longer period, add up the ribbons month by month.</div>
-      <div class="ex"><b>See who reached SQL during one month.</b> Click the SQL box for that month, choose "in the stage at month end" and sort by Entered Stage, Desc. Companies with a red asterisk entered SQL that month.</div>
-      <div class="ex"><b>Find companies that only passed through a stage.</b> Click the stage box for a month and choose "only in stage for this month".</div>
-      <div class="ex"><b>Check what happened to one company.</b> Search for its name, then read its month-end path and follow the pink line on the chart.</div>
-      <div class="ex"><b>Show a success story to a client.</b> Open the arrow next to Random and choose Random success, click the Random button until you find a good one, then choose Image in Export and press Export to save the picture.</div>
-      <div class="ex"><b>Look at one quarter only.</b> Open Dates and choose Last quarter (or a Custom range). Then open Show/Hide and tick Hide lateral movement to see only the companies that moved.</div>
-      <div class="ex"><b>See only the ribbons that moved up.</b> Open Show/Hide and tick Hide downward movement and Hide lateral movement. Only the coloured moved-up ribbons are left; click one to list its companies.</div>
-      <div class="ex"><b>See only the success stories, or only the qualified leads.</b> Open Show/Hide and choose Show only successes (or Show only qualified leads). The chart redraws for just those companies. Click Random to pick one of them, or Export to copy their numbers. Choose Show everything to come back.</div>
-      <div class="ex"><b>Count the funnel without the excluded companies, or without Other.</b> Leave Hide excluded companies ticked, or tick Hide Other, then use Export. The numbers follow the choice.</div>
-    </details>
-  </div>
-</dialog>
 <!-- The page code (a separate file) and then the call that starts it, with the data as its argument. -->
 <script src="assets/funnel.js?v=__JS_V__"></script>
 <script>
