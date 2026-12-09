@@ -10,19 +10,13 @@ from . import __version__
 from .assets import write_assets_folder
 from .context import Context
 from .dialog import choose_run_settings
-from .journeys import (
-    step2_filter_companies,
-    step3_build_stage_paths,
-    step4_snapshot_each_month,
-)
 from .loader import step0_prepare_settings, step1_load_and_check_export
 from .page import build_page_and_write_files, load_aesgcm
-from .sankey import step5_build_nodes_and_links, step6_draw_chart
-from .search_index import step7_build_search_index_and_page_data
 from .settings import (
     HERE,
     RunSettings,
 )
+from .variants import build_variants
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -97,16 +91,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         # The pipeline. Each call reads what earlier steps left in ctx and adds its own results.
         step0_prepare_settings(ctx)              # validate the settings first, before any window opens
         ctx.cfg = choose_run_settings(ctx.cfg)   # the setup window (may replace some settings)
-        if ctx.cfg.password:
-            # Check now, before the slow processing starts, so a missing package does not waste time.
-            load_aesgcm()          # stop right away if the package is missing
+        # Check now, before the slow processing starts, so a missing package does not waste time. (The pages are
+        # always packed with it, also when there is no password.)
+        load_aesgcm()              # stop right away if the package is missing
         step1_load_and_check_export(ctx)                 # read the CSV, check it, find the stage columns
-        step2_filter_companies(ctx)                      # decide which companies are charted
-        step3_build_stage_paths(ctx)                     # each company's journey through the stages
-        step4_snapshot_each_month(ctx)                   # its stage at the end of every month
-        step5_build_nodes_and_links(ctx)                 # boxes and ribbons, with their positions
-        step6_draw_chart(ctx)                            # the Plotly figure
-        step7_build_search_index_and_page_data(ctx)      # per-company data for the page, plus the chart HTML
+        # Steps 2 to 7 run once for every combination of the Show/Hide choices that change the company list (Other,
+        # Pre-LeadCoverage, Excluded): the page swaps between the finished charts. The default one comes first.
+        ctx.variants = build_variants(ctx)
+        default = next(iter(ctx.variants.values()))
+        for field in ("data_json", "plot_html", "fig", "CHART_W", "n_excluded"):
+            setattr(ctx, field, getattr(default, field))
         write_assets_folder(ctx)                         # assets/: code, styles and Plotly
         build_page_and_write_files(ctx)                  # index.html (encrypted when a password is set)
         return 0                                         # success
