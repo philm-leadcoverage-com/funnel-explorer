@@ -280,7 +280,7 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
     # One character per month: "-" = not created yet, otherwise chr(48 + level id) ("0".."6" for the lifecycle stages, then
     # ":" and up for the deal stages of the open chart); the page turns it back with charCodeAt(0) - 48.
     snap_strings = ["".join(row) for row in np.array(["-"] + [chr(48 + n) for n in range(len(labels))])[snap - NONE].tolist()]
-    deal_data, row_deals = deal_page_data(ctx)                # the deal flow (None without a deals export)
+    deal_data, row_deals = deal_page_data(ctx)                # the deal pipeline (None without a deals export)
     now_level = now_levels(ctx)                               # the "Now ..." group of every company (see dealflow.now_levels)
     rows = []
     for i in range(len(df)):                                  # one row per company, in CSV order
