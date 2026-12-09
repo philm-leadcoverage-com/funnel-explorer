@@ -16,6 +16,7 @@ from .settings import (
     BOX_MAX_PX,
     BOX_WIDTH_PX,
     CARRIED_LABEL,
+    FIT_BASE_SCALE,
     MARKED_DATES,
     MIN_COL_PX,
     MIN_WIDTH_SHARE,
@@ -23,6 +24,10 @@ from .settings import (
     PRE_BUCKET_COLOR,
     STAYED_COLOR,
 )
+
+# A chart whose columns would not fit this many pixels (at MIN_COL_PX each) gets a fixed width and scrolls sideways.
+# The page uses the same rule when the date range drop-down shows fewer months.
+WIDE_CHART_PX = 1500
 
 
 def hex_to_rgba(h: str, a: float) -> str:
@@ -52,14 +57,18 @@ def ribbon_widths(counts: Sequence[float], mode: str) -> np.ndarray:
 
     Args:
         counts: Sequence of real company counts, one per ribbon.
-        mode: ``"log"``, ``"sqrt"`` or ``"none"`` (the SCALE setting).
+        mode: ``"log"``, ``"ln"``, ``"cbrt"``, ``"sqrt"`` or ``"none"`` (the SCALE setting; ``"fit"`` uses one of these).
 
     Returns:
         A numpy array of widths (arbitrary units; plotly rescales them to pixels).
     """
     c = np.asarray(counts, dtype=float)                   # make sure we have a float array
     if mode == "log":
-        w = np.log1p(c)                                   # log(1 + count): safe for count = 0
+        w = np.log10(np.maximum(c, 1.0))                  # log10(count): 1 company gives 0 (then lifted to the minimum width)
+    elif mode == "ln":
+        w = np.log1p(c)                                   # ln(1 + count): the natural log, safe for count = 0
+    elif mode == "cbrt":
+        w = np.cbrt(c)                                    # the cube root: between the logs and sqrt
     elif mode == "sqrt":
         w = np.sqrt(c)
     else:
@@ -111,7 +120,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     NTOT = NCOLS + 1            # plus an empty spacer column on the right, so the last labels have room
     # If the columns would be narrower than MIN_COL_PX the chart gets a fixed pixel width
     # (and scrolls sideways); otherwise it stretches to the window (CHART_W = None).
-    CHART_W = None if NTOT * MIN_COL_PX <= 1500 else NTOT * MIN_COL_PX
+    CHART_W = None if NTOT * MIN_COL_PX <= WIDE_CHART_PX else NTOT * MIN_COL_PX
     # Horizontal position of each column as a fraction (0 = far left, 1 = far right).
     xs_col = np.linspace(0.02, 0.98, NTOT)
 
@@ -285,18 +294,19 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # So a Lead box can never be level with a Subscriber box of another month.
     #
     # The ribbon width scale (log, sqrt or none) changes every box height and so the whole layout. The page lets
-    # the viewer switch the scale, so the layout is worked out here for ALL THREE scales (``layout_for``) and the
+    # the viewer switch the scale, so the layout is worked out here for ALL FOUR scales (``layout_for``) and the
     # page swaps between them. Which ribbons and boxes exist never depends on the scale, only their sizes.
     n_nodes = len(node_labels)                                # number of boxes so far (before helper boxes)
     node_level = {idx: key[1] for key, idx in node_id.items() if len(key) == 2}   # month boxes only
     use_dummy = NCOLS >= 2                                    # (a single column needs no trick)
     col_n = Counter(node_col)                                 # number of boxes in each column
 
-    def layout_for(mode: str) -> dict:
+    def layout_for(mode: str, box_max: float = BOX_MAX_PX) -> dict:
         """Work out the box heights, positions and chart height for one ribbon width scale.
 
         Args:
-            mode: ``"log"``, ``"sqrt"`` or ``"none"``.
+            mode: ``"log"``, ``"ln"``, ``"cbrt"``, ``"sqrt"`` or ``"none"``.
+            box_max: pixel height of the tallest box (the "fit" scale tries many values of it).
 
         Returns:
             A dict with ``core`` (ribbon widths of the real ribbons and the placeholders), ``D`` (width of the
@@ -315,7 +325,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         val = np.maximum(inflow, outflow)
 
         # ky_t = pixels per unit of value, chosen so the single tallest month box is BOX_MAX_PX tall.
-        ky_t = BOX_MAX_PX / max(float(val[x]) for x in node_level)      # pixels per unit of value
+        ky_t = box_max / max(float(val[x]) for x in node_level)      # pixels per unit of value
         # band_h[level] = height of that stage's band = height of its tallest box.
         band_h = {}
         for x, lvl in node_level.items():
@@ -376,9 +386,34 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
             "chart_h": P_H + MARGIN_T + MARGIN_B,
         }
 
-    SCALE_MODES = ("log", "sqrt", "none")
-    main_mode = cfg.scale if cfg.scale in SCALE_MODES else "none"   # the scale the page opens with
+    SCALE_MODES = ("log", "ln", "cbrt", "sqrt", "none")
+    fit_base = FIT_BASE_SCALE if FIT_BASE_SCALE in SCALE_MODES else "ln"
+    # "fit" is drawn first with its base widths; the page then picks the layout that fills the window (see fit_packs).
+    open_scale = cfg.scale if cfg.scale in SCALE_MODES or cfg.scale == "fit" else "none"
+    main_mode = fit_base if open_scale == "fit" else open_scale     # the scale the figure is drawn with
     layouts = {m: layout_for(m) for m in SCALE_MODES}
+    # The "fit" scale: the same ribbon widths as fit_base, but the chart is made just as tall as the window. Only the
+    # box heights change with the height, so the page picks one of these ready-made layouts (the nearest that is not
+    # taller than the window). Each is: chart height in pixels, width of the invisible helper ribbon, box positions
+    # and the sankey's share of the plot height.
+    fit_packs = []
+    _lay0 = layout_for(fit_base, 1.0)                         # the smallest chart there can be
+    _target = float(_lay0["chart_h"])
+    while _target < 4500:                                     # targets 1.8% apart (a tall window, or a zoomed out chart, can need this much)
+        # the tallest box height whose chart is not taller than the target (the chart height only grows with it)
+        _lo, _hi = 1.0, 3000.0
+        for _ in range(22):
+            _mid = (_lo + _hi) / 2
+            if layout_for(fit_base, _mid)["chart_h"] <= _target:
+                _lo = _mid
+            else:
+                _hi = _mid
+        _lay = layout_for(fit_base, _lo)
+        if not fit_packs or _lay["chart_h"] > fit_packs[-1]["height"]:
+            fit_packs.append({"height": _lay["chart_h"], "D": round(float(_lay["D"]), 6),
+                              "domainTop": round(float(_lay["domain_top"]), 6),
+                              "nodeY": [round(float(y), 5) for y in _lay["node_y"]]})
+        _target *= 1.018
 
     # Add the invisible helper boxes and ribbons (once: they are the same for every scale, only the width D differs).
     n_thin = 0                                                # hair-thin ribbons after the big helper ribbon
@@ -421,6 +456,12 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
             "domainTop": lay["domain_top"], "height": lay["chart_h"]}
         for m, lay in layouts.items()
     }
+    # The fit layouts: same ribbon widths as the base scale, only the helper ribbon's width D (found at d_index of the
+    # base scale's "values") and the box positions are different.
+    for _p in fit_packs:
+        _p["nodeY"] = _p["nodeY"] + [0.5] * (n_nodes - n_real_nodes)
+    fit_pack_data = {"base": fit_base, "dIndex": len(layouts[fit_base]["core"]) if use_dummy else -1,
+                     "packs": fit_packs}
     # Horizontal position of every box = the position of its column (the same for every scale).
     node_x = [float(xs_col[node_col[x]]) for x in range(n_nodes)]
     # The scale the page opens with is the one drawn by step 6.
@@ -446,6 +487,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         n_real_nodes=n_real_nodes, node_colors=node_colors, node_id=node_id,
         node_labels=node_labels, node_x=node_x, node_y=node_y,
         src=src, use_dummy=use_dummy, widths=widths, scale_packs=scale_packs, scale_mode=main_mode,
+        open_scale=open_scale, fit_packs=fit_pack_data,
         xs_col=xs_col, entry_days=entry_days, month_end_days=month_end_days, via=via,
         month_start_days=month_start_days,
     )
