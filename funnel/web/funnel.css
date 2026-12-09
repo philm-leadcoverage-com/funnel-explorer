@@ -270,7 +270,7 @@
   .mrow:hover { background: var(--hover); }
   .mrow .sub { color: var(--muted); }
 
-  /* ---- the deal flow ---- */
+  /* ---- the deal pipeline ---- */
   #mkind { display: flex; gap: 6px; margin: 8px 16px 0; }
   .tealdot { color: #0f9d9a; font-size: 30px; line-height: 0; vertical-align: -0.2em; font-weight: bold; margin: 0 4px; }
   .dealtag { font-weight: bold; margin-left: 4px; }

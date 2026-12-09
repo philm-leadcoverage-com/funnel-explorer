@@ -147,7 +147,7 @@ def step2_filter_companies(ctx: Context) -> None:
         keep = [i for i in keep if cur_list[i] != other]
         pre_keep = [i for i in pre_keep if cur_list[i] != other]
     if ctx.deals is not None:
-        # Deal-only companies (deals with no connected company) are drawn only in the deal stages of the OPEN deal flow, and
+        # Deal-only companies (deals with no connected company) are drawn only in the deal stages of the OPEN deal pipeline, and
         # only when "Show deal-only companies" is on. Whatever their Create Date, they are then charted as normal companies.
         temp = _temporary_rows(ctx)
         if temp:

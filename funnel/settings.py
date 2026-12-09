@@ -218,14 +218,14 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # HubSpot exports here. It is created when missing.
 INPUT_FOLDER = os.path.join(HERE, "input")
 CSV = os.path.join(INPUT_FOLDER, "all-companies.csv")
-# The HubSpot DEALS export (optional). Blank = no deal flow at all: the page is then exactly the lifecycle chart. The run
+# The HubSpot DEALS export (optional). Blank = no deal pipeline at all: the page is then exactly the lifecycle chart. The run
 # replaces it with the file given on the command line (--deals) or picked in the setup window.
 DEALS_CSV = ""
 # Companies are matched to deals with the deals' own "Company name" / e-mail domain / dates when the deals export has no
 # company association column. A deal that cannot be matched becomes a TEMPORARY company named after the deal. Set False to
 # leave such deals out of the chart instead.
 TEMP_COMPANIES_FOR_DEALS = True
-# Pixels between Customer and the deal flow (the closed strip, or the header and bar of the open deal flow). Both states use
+# Pixels between Customer and the deal pipeline (the closed strip, or the header and bar of the open deal pipeline). Both states use
 # the same space so the chart does not jump.
 OPEN_STRIP_PX = 96
 # Pipelines listed here (exact HubSpot names, lowest first) are drawn in this order, below the other pipelines. Pipelines not
@@ -343,7 +343,7 @@ class RunSettings:
     random_before: str = RANDOM_CREATED_BEFORE    # "Random success" picks companies created before this (YYYY-MM-DD)
     pre_name: str = PRE_BUCKET_NAME               # label of the box for companies created before the start
     csv: str = CSV                                # the HubSpot export to read
-    deals_csv: str = DEALS_CSV                    # the HubSpot deals export (blank = no deal flow)
+    deals_csv: str = DEALS_CSV                    # the HubSpot deals export (blank = no deal pipeline)
     input_notes: tuple = ()                       # what the scan of the input folder decided (shown in the setup window)
     show_dialog: bool = SHOW_DIALOG               # open the setup window first?
     show_progress: bool = SHOW_PROGRESS           # show the progress window while building?

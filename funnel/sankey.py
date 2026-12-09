@@ -336,7 +336,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     use_dummy = NCOLS >= 2                                    # (a single column needs no trick)
     col_n = Counter(node_col)                                 # number of boxes in each column
 
-    # The deal flow strip sits under the Customer band. A chart with no Customer box has no such band, so the strip goes at the top.
+    # The deal pipeline strip sits under the Customer band. A chart with no Customer box has no such band, so the strip goes at the top.
     strip_at_top = ctx.strip_below is not None and ctx.strip_below not in set(node_level.values())
 
     def layout_for(mode: str, box_max: float = BOX_MAX_PX) -> dict:
@@ -388,7 +388,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
             band_bottom[lvl] = cursor + band_h[lvl]
             cursor += band_h[lvl] + BAND_GAP_PX
             if ctx.strip_below is not None and lvl == ctx.strip_below:
-                cursor += ctx.strip_px                        # room for the closed deal flow's 15 px strip
+                cursor += ctx.strip_px                        # room for the closed deal pipeline's 15 px strip
         H_s = cursor - BAND_GAP_PX + EDGE_PAD_PX              # height of the sankey in pixels
 
         # col_S[c] = sum of the box values of column c.

@@ -439,7 +439,7 @@ class SetupWindow:
         deals_path = self.deals_csv.get().strip().strip('"')
         if deals_path and not os.path.isfile(deals_path):
             self.messagebox.showerror("File not found", "The deals export was not found. Choose it again or press Clear "
-                                      "(the page is then built without a deal flow).", parent=self.root)
+                                      "(the page is then built without a deal pipeline).", parent=self.root)
             return
         # 2) The portal: a client from the list gives its ID; "Other - Type ID" needs a number typed in
         #    (it goes into the HubSpot links); nothing selected means no links.
@@ -549,7 +549,7 @@ def choose_run_settings(cfg: RunSettings) -> RunSettings:
     # Echo the choices to the console (the password itself is never printed, only "set" or "none").
     print("Settings chosen in the setup window:")
     print(f"      file: {cfg.csv}")
-    print(f"      deals file: {cfg.deals_csv or 'none (no deal flow)'}")
+    print(f"      deals file: {cfg.deals_csv or 'none (no deal pipeline)'}")
     print(f"      heading: {cfg.heading!r} | password: {'set' if cfg.password else 'none'} | "
           f"portal ID: {cfg.portal_id or 'none'}")
     print(f"      start date: {'auto-detect' if cfg.autodetect else f'{cfg.start:%Y-%m-%d}'} | "
