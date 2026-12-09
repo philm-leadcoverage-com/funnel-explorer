@@ -12,26 +12,25 @@
   <h1>__HEADING__</h1>
   <div id="meta"><span id="excluded">__EXCLUDED__</span><span id="credit" data-picture="__PICTURE_CREDIT__">Created by <a href="mailto:__EMAIL__">__CREATED_BY__</a> on __CREATED_AT__</span></div>
 </div>
-<!-- Toolbar: search box with suggestion list, the three buttons, and the info text. -->
+<!-- Toolbar: search box with suggestion list, the buttons and menus, and the info text. -->
 <div id="bar">
   <div id="searchrow">
     <input id="q" type="text" placeholder="Search company name or domain, then press Enter" autocomplete="off">
     <div id="sug"></div>
   </div>
   <button id="help" type="button" title="What everything on this page does" style="padding:0 12px;font-size:14px;line-height:1;margin-left:6px;cursor:pointer" onclick="document.getElementById('helpdlg').showModal()">Help / Info</button>
-  <button id="rand">Random</button>
-  <button id="success">Random success</button>
-  <button id="qualified" type="button" title="A company that is in MQL or SQL now and was a Subscriber or Lead before" style="padding:0 12px;font-size:14px;line-height:1;margin-left:6px;cursor:pointer">Random qualified lead</button>
+  <!-- The four drop-down menus are built by the page code inside the empty spans (Random is a split button: the button
+       picks, the arrow opens the list of kinds). -->
+  <span id="randmenu"></span>
   <button id="clear">Clear</button>
   <!-- Camera button: saves a picture of the page (hidden until a company is selected). -->
   <button id="snap" title="Save a picture of this page">&#128247;</button><span id="snapmsg"></span>
   <button id="copyfunnel" type="button" title="Copy the funnel numbers of every month as text" style="padding:0 12px;font-size:14px;line-height:1;margin-left:6px;cursor:pointer">Copy funnel</button>
-  <button id="hidedown" type="button" title="Hide the dark grey ribbons that show companies moving down the funnel. The numbers do not change." style="padding:0 12px;font-size:14px;line-height:1;margin-left:6px;cursor:pointer">Hide Downward Movement</button>
-  <select id="scale" title="How wide the ribbons are drawn. The numbers do not change." style="font-size:14px;margin-left:6px;cursor:pointer">
-    <option value="log">Ribbon width: Log</option>
-    <option value="sqrt">Ribbon width: Square root</option>
-    <option value="none">Ribbon width: True size</option>
-  </select>
+  <span id="datesmenu"></span>
+  <span id="hidemenu"></span>
+  <span id="scalemenu"></span>
+  <!-- Dark mode button: switches the whole page and the chart between the light and dark look (the choice is remembered). -->
+  <button id="theme" type="button" aria-pressed="false" title="Switch the page to dark colors"><span class="themeicon"></span><span id="themelabel">Dark mode</span></button>
   <div id="info"></div>
 </div>
 <!-- The chart box: the scrolling chart (inserted by Python) with the frozen month row and the empty highlight
@@ -80,17 +79,18 @@
 </div>
 <!-- Help / Info window (a native dialog: Escape, the X or a click outside closes it). -->
 <style>
-  #helpdlg { width: 700px; max-width: 94vw; max-height: 84vh; padding: 0; border: 1px solid #999; border-radius: 8px;
-             font: 14px/1.45 Arial, Helvetica, sans-serif; color: #222; }
+  #helpdlg { width: 700px; max-width: 94vw; max-height: 84vh; padding: 0; border: 1px solid var(--border); border-radius: 10px;
+             background: var(--panel); font: 14px/1.45 Arial, Helvetica, sans-serif; color: var(--text); }
   #helpdlg::backdrop { background: rgba(0, 0, 0, .45); }
   #helpdlg .hhead { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center;
-                    padding: 10px 18px; background: #f4f5f7; border-bottom: 1px solid #ddd; font-size: 16px; }
-  #helpdlg .hhead button { border: 0; background: none; font-size: 26px; line-height: 1; cursor: pointer; }
+                    padding: 10px 18px; background: var(--head-bg); border-bottom: 1px solid var(--line); font-size: 16px; }
+  #helpdlg .hhead button { border: 0; background: none; color: var(--muted); font-size: 26px; line-height: 1; cursor: pointer; }
+  #helpdlg .hhead button:hover { color: var(--text); }
   #helpdlg .hbody { padding: 2px 18px 16px; }
-  #helpdlg h3 { margin: 16px 0 4px; font-size: 15px; color: #1f4e9c; }
+  #helpdlg h3 { margin: 16px 0 4px; font-size: 15px; color: var(--accent-text); }
   #helpdlg ul { margin: 4px 0 0; padding-left: 20px; }
   #helpdlg li { margin: 3px 0; }
-  #helpdlg .ex { background: #eef3ff; border-left: 3px solid #2f80ed; padding: 6px 10px; margin: 8px 0; }
+  #helpdlg .ex { background: var(--ex-bg); border-left: 3px solid var(--accent); padding: 6px 10px; margin: 8px 0; }
 </style>
 <dialog id="helpdlg" onclick="if (event.target === this) this.close()">
   <div class="hhead"><b>Help / Info: how to use this page</b><button type="button" title="Close" onclick="document.getElementById('helpdlg').close()">&times;</button></div>
@@ -102,7 +102,7 @@
       <li>Every box shows two numbers, for example <b>287</b> and <b>(300)</b>. The first is how many companies are IN that stage at the end of the month. The bracketed number is how many have EVER been in that stage up to and including that month, so it never goes down.</li>
       <li>Above each month you see how many companies are new that month, how many were carried over from earlier months, and the total.</li>
       <li>The first column on the left holds companies that were created before the chart starts. Its label tells you what it contains.</li>
-      <li>Ribbon colours: grey means the companies stayed in the same stage, a colour means they moved up, dark grey means they moved down. Hover over a ribbon to see the exact number of companies. Ribbon widths are scaled so small groups stay visible (see Ribbon width below), so compare the numbers, not the widths.</li>
+      <li>Ribbon colours: grey means the companies stayed in the same stage, a colour means they moved up, dark grey means they moved down. Hover over a ribbon to see the exact number of companies. Ribbon widths are scaled so small groups stay visible (see Ribbon width below), so compare the numbers, not the widths. Use Show/Hide to take a kind of ribbon off the picture.</li>
       <li>Click a ribbon to list the companies that made that move between two month ends (or from the first column into a stage). The window says whether they stayed, moved up or moved down.</li>
       <li>If a short orange note appears under a month name, it explains something that happened that month, such as a bulk import, so the jump is not read as growth. Some stage boxes may also show a short description when you hover over them.</li>
     </ul>
@@ -113,18 +113,25 @@
       <li>A panel appears with the company's logo, its name (a link to its HubSpot record), domain, Record ID, created date, current stage and extra details such as owner, industry and recent activity. Blank values are left out.</li>
       <li>Its month-end path lists the stage it was in at the end of each month. Stages it only passed through during a month are marked "passed through".</li>
       <li>A pink line follows the company's journey box by box on the chart. Stages it passed through inside a month are outlined as well.</li>
-      <li><b>Clear</b> removes the selected company and the pink line.</li>
+      <li><b>Clear</b> (or <b>None</b> in the Random menu) removes the selected company and the pink line.</li>
     </ul>
 
-    <h3>The buttons next to the search box</h3>
+    <h3>The buttons and menus next to the search box</h3>
     <ul>
-      <li><b>Random</b>: picks any company on the chart, a quick way to see what a journey looks like.</li>
-      <li><b>Random success</b>: picks a company that is now an Opportunity or Customer, started below MQL, and passed through MQL or SQL (one of them is enough). A company that went to Other and came back can still qualify, but one that is in Other now cannot. It is limited to companies created before a cut-off date set when the page was built. Good for showing a typical success story.</li>
-      <li><b>Random qualified lead</b>: picks a company that is in MQL or SQL right now and was a Subscriber or Lead before. It uses the same cut-off date as Random success. Good for showing a client a lead that has just qualified.</li>
-      <li><b>Copy funnel</b>: copies the funnel as plain text you can paste into an email or a document. For each month (newest first) it lists the first stage (Subscriber, Prospect or Target, as that company calls it), Lead, MQL, SQL, Opp and Customer with how many companies have ever been in that stage, and in brackets how many were added that month (~ means no change).</li>
-      <li><b>Hide Downward Movement</b>: hides the dark grey ribbons that show companies moving back down the funnel, so only the stayed and moved-up ribbons are left. Click it again (it then reads Show Downward Movement) to bring them back. Only the picture changes: every number, popup and company list stays the same, and the ribbons you hide cannot be clicked.</li>
-      <li><b>Ribbon width</b> (the drop-down): changes how wide the ribbons and boxes are drawn. Log squeezes big and small groups closest together, Square root is gentler, and True size draws every group at its real proportion. The numbers in the hover text and popups are always the real counts.</li>
-      <li><b>Camera</b> (appears once a company is selected): saves one picture of the page with the heading, the company panel and the chart with its pink line. Chrome and Edge ask where to save it. Some privacy settings in Firefox save an SVG picture instead of a PNG.</li>
+      <li><b>Random</b> (button with an arrow): the button picks a company at random and shows its journey. Click it again for another one. The arrow opens a list of kinds: <b>Random</b> (any company on the chart), <b>Random success</b> (a company that is now an Opportunity or Customer, started below MQL, and passed through MQL or SQL, where one of them is enough; one that went to Other and came back can still qualify, but one that is in Other now cannot), and <b>Random qualified lead</b> (a company that is in MQL or SQL right now and was a Subscriber or Lead before). Choosing a kind picks one straight away and keeps that kind on the button. Random success and Random qualified lead only use companies created before a cut-off date set when the page was built. <b>None</b> removes the selected company and its pink line, the same as Clear.</li>
+      <li><b>Copy funnel</b>: copies the funnel as plain text you can paste into an email or a document. For each month (newest first) it lists the first stage (Subscriber, Prospect or Target, as that company calls it), Lead, MQL, SQL, Opp and Customer with how many companies have ever been in that stage, and in brackets how many were added that month (~ means no change). It always copies every month, whatever the Dates menu shows.</li>
+      <li><b>Dates</b>: chooses which months the chart shows. The default is All. The choices follow HubSpot's date picker: Last 7, 14, 30, 60, 90 or 180 days, This month, Last month, This quarter, Last quarter, This year and Last year, worked out from today's date on the computer you are using. Any month that overlaps the range stays on the chart, so Last 14 days on the 5th of a month shows that month and the one before it. The months left are spread across the chart, and the first column (companies created before the chart starts) only stays when the first month does. A choice with no month of the chart inside it is greyed out. <b>Custom range</b> at the bottom takes a From and a To date. Only the columns change: the boxes, the numbers, the lists and Copy funnel stay the same.</li>
+      <li><b>Show/Hide</b>: hides kinds of ribbon so the others are easier to see. Tick as many as you like; the button turns blue and shows how many are hidden. <b>Hide downward movement</b> hides the dark grey ribbons (companies moving back down the funnel). <b>Hide lateral movement</b> hides the light grey ribbons (companies that stayed in the same stage). <b>Hide skipped stages</b> hides only the ribbons that go from the first stage or Lead straight to Opp or Customer; no other ribbon is affected. <b>Show everything</b> brings them all back. Only the picture changes: every number, popup and company list stays the same, and a hidden ribbon cannot be clicked or hovered.</li>
+      <li><b>Ribbon width</b>: changes how wide the ribbons and boxes are drawn. <b>Log</b> squeezes big and small groups closest together, <b>Fit</b> sits between Log and Square root, <b>Square root</b> is gentler still, and <b>True size</b> draws every group at its real proportion. The numbers in the hover text and popups are always the real counts.</li>
+      <li><b>Camera</b> (appears once a company is selected): saves one picture of the page with the heading, the company panel and the chart with its pink line, exactly as the chart looks now (months you have taken out with Dates and ribbons you have hidden stay out). Chrome and Edge ask where to save it. Some privacy settings in Firefox save an SVG picture instead of a PNG.</li>
+      <li><b>Dark mode</b>: switches the whole page and the chart to dark colors; the button then reads Light mode. The choice is remembered in this browser. In dark mode the grey ribbons are drawn lighter so they can be seen (moved-down ribbons are light grey instead of dark grey) and the colored ribbons are a little more solid. Saved pictures are always light, so they paste cleanly into an email or a deck.</li>
+      <li>Every menu works with the keyboard: Tab to the button, then Down arrow to open, Up and Down to move, Enter to choose, Esc to close.</li>
+    </ul>
+
+    <h3>Companies that are not on the chart</h3>
+    <ul>
+      <li>The note under the title (for example "1,057 more in HubSpot excluded from this graph") is a link. Click it to list those companies and the reason each one is left off.</li>
+      <li>The window has the same tools as a stage box: filter, sort (Lexical or Created) and the Show only boxes (here they are all ticked, Now Other too). Click a name to see its details and why it is not on the chart; there is no journey line because it has none.</li>
     </ul>
 
     <h3>Click a box to list its companies</h3>
@@ -150,7 +157,9 @@
     <div class="ex"><b>See who reached SQL during one month.</b> Click the SQL box for that month, choose "in the stage at month end" and sort by Entered Stage, Desc. Companies with a red asterisk entered SQL that month.</div>
     <div class="ex"><b>Find companies that only passed through a stage.</b> Click the stage box for a month and choose "only in stage for this month". It lists companies that entered and left again by the end of the next month.</div>
     <div class="ex"><b>Check what happened to one company.</b> Search for its name, then read its month-end path and follow the pink line on the chart.</div>
-    <div class="ex"><b>Show a success story to a client.</b> Click Random success until you find a good one, then click the camera to save the picture.</div>
+    <div class="ex"><b>Show a success story to a client.</b> Open the arrow next to Random and choose Random success, then click the Random button until you find a good one, and click the camera to save the picture.</div>
+    <div class="ex"><b>Look at one quarter only.</b> Open Dates and choose Last quarter (or a Custom range). Then open Show/Hide and tick Hide lateral movement to see only the companies that moved.</div>
+    <div class="ex"><b>See only the ribbons that moved up.</b> Open Show/Hide and tick Hide downward movement and Hide lateral movement. Only the coloured moved-up ribbons are left; click one to list its companies. Tick Hide skipped stages as well to leave out the jumps that skip stages.</div>
   </div>
 </dialog>
 <!-- The page code (a separate file) and then the call that starts it, with the data as its argument. -->
