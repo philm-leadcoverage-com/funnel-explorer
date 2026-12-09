@@ -3,7 +3,6 @@
 
 # every run writes <client-name>/<date-time>/ with the finished page
 /*/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]*/
-/input
 /itf-group
 /unilog
 /odw
@@ -15,3 +14,13 @@
 # Python and Node leftovers
 __pycache__/
 node_modules/
+
+# Added by git-publish-history.ps1
+output/
+errors/
+input/*
+!input/.gitkeep
+*.pyc
+.venv/
+*.zip
+git-publish-history.ps1
