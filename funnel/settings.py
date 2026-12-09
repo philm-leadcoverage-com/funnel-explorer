@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 
@@ -25,10 +25,10 @@ PASSWORD = "password"
 
 # --- Page text ---------------------------------------------------------------
 # PAGE_HEADING: the big H1 title at the top of the page and the browser tab title.
-PAGE_HEADING = "Funnel Tracking"
-# CREATED_BY_NAME / CREATED_BY_EMAIL: the credit line "Created by <name> on <date and time>".
+PAGE_HEADING = "Revenue Engine"
+# CREATED_BY_NAME / CREATED_BY_EMAIL: the credit line "By <name> on <date and time>".
 # The name becomes a mailto: link to the e-mail address.
-CREATED_BY_NAME = "Phil Mann at LeadCoverage"
+CREATED_BY_NAME = "P. Mann at LeadCoverage"
 CREATED_BY_EMAIL = "phil.m@leadcoverage.com"
 
 # --- HubSpot links -----------------------------------------------------------
@@ -55,7 +55,7 @@ DETAIL_LINES = [
     # Who owns the company, what it does and what kind of company it is.
     ["Company owner", "Industry", "Type"],
     # How many contacts and deals are associated with the company.
-    ["Number of Associated Contacts", "Number of Associated Deals"],
+    ["Number of Associated Contacts", "Number of Associated Deals", "Temporary company"],
     # ALL THE FIRSTS: the first conversion, deal, sales activity and touch, and the first time seen / first session.
     ["First Conversion", "First Conversion Date", "First Deal Created Date",
      "First Sales Activity Date", "First Touch Converting Campaign",
@@ -77,7 +77,42 @@ DETAIL_LINES = [
      "Original Traffic Source Drill-Down 2"],
     # How the company record was created in HubSpot.
     ["Record source", "Record source detail 1", "Record source detail 2", "Record source detail 3"],
+    # Marketing attribution (ITF and others have these on companies and on deals).
+    ["Marketing Sourced", "Marketing Influenced"],
 ]
+
+# Fields found by PATTERN instead of by exact name, on BOTH companies and deals. Every column of the export whose header
+# matches one of these (capitals ignored) is added to the details after the fields above, in the order of the export.
+# The roll-up fields differ from portal to portal ("Roll up", "Rollup", "Roll-up", "Rollup of ..."), so they are found
+# by pattern. Add a pattern to include more families of fields; use [] for none.
+DETAIL_PATTERNS = [
+    r"roll[\s_-]*up",                                   # Roll up / Rollup / Roll-up / Roll_up anywhere in the name
+    r"^marketing[\s_-]*(sourced|influenced)\b",         # Marketing Sourced / Marketing Influenced (and "... Deal" variants)
+]
+
+
+def pattern_columns(header, taken=()):
+    """Columns of an export that match DETAIL_PATTERNS and are not already listed.
+
+    Args:
+        header: The column names of the export.
+        taken: Names (any capitals) that are already used, so they are not listed twice.
+
+    Returns:
+        The matching column names, in the export's order.
+    """
+    import re
+    done = {str(t).strip().lower() for t in taken}
+    rules = [re.compile(p, re.IGNORECASE) for p in DETAIL_PATTERNS]
+    out = []
+    for c in header:
+        key = str(c).strip().lower()
+        if key in done or not key:
+            continue
+        if any(r.search(key) for r in rules):
+            out.append(c)
+            done.add(key)
+    return out
 # LOGO_URL_COLUMN: the export column that holds a company's logo web address. The logo is shown
 # next to the company's details when it is selected. "" = no logos.
 LOGO_URL_COLUMN = "Logo URL"
@@ -95,7 +130,7 @@ AGENCY_SITE_URL = "https://leadcoverage.com"
 # PICTURE_SCALE: 1 = the picture is as many pixels wide as the chart is on the screen (about 2,000
 #                for a typical window). 2 = twice as many pixels in each direction (4 times the
 #                pixels and roughly 4 times the file size). 0.5 = half in each direction.
-# PICTURE_CREATED_BY: the credit line INSIDE the picture reads "Created by <this> on <date and time>".
+# PICTURE_CREATED_BY: the credit line INSIDE the picture reads "By <this> on <date and time>".
 #                The credit line on the page itself keeps CREATED_BY_NAME and the e-mail link.
 PICTURE_SCALE = 1
 PICTURE_CREATED_BY = "LeadCoverage"
@@ -130,7 +165,7 @@ SOURCE_NOTICE_OWNER = "LeadCoverage"
 #                  bucket (or is left out, see PRE_BUCKET_MIN_STAGE).
 AUTODETECT_DATE = False
 # START: the first date shown on the chart (only used when AUTODETECT_DATE is False).
-START = pd.Timestamp("2025-01-01")
+START = pd.Timestamp(os.environ.get("FUNNEL_START", "2025-01-01"))
 # PRE_BUCKET_NAME: the label of the extra box on the far left (companies older than START).
 # The setup window asks for it too and starts with the text below. This text is used as written
 # when SHOW_DIALOG is False, and when the window's "Pre-bucket name" box is left blank.
@@ -194,11 +229,13 @@ BACKFILL_STAMP = "AUTO"
 # --- Launch window -------------------------------------------------------------
 # True : a setup window opens first. What you choose there REPLACES, for that run only, the
 #        constants PASSWORD, PAGE_HEADING, HUBSPOT_PORTAL_ID, AUTODETECT_DATE, START,
-#        SAVE_PNG, SCALE, RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME and the CSV file. (So the values typed for
+#        RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME and the CSV file (SAVE_PNG and SCALE are not asked in the window). (So the values typed for
 #        those constants above are only used when this is False or the window cannot open.)
 # False: no window; the script uses the constants exactly as written above (handy for
 #        scheduled or unattended runs).
 SHOW_DIALOG = True
+# Show the progress window (two bars and a small terminal) while the page is built? Only used when the setup window is shown.
+SHOW_PROGRESS = True
  ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ##
 # ----------------------- END OF USER DEFINED CONSTANTS -----------------------
 
@@ -212,15 +249,39 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The CSV to read when none is chosen: all-companies.csv in the script folder. The run replaces it with
 # the file given on the command line (python lcs-graph.py "D:\exports\acme.csv") or picked in the setup window.
-CSV = os.path.join(HERE, "all-companies.csv")
+# INPUT_FOLDER: where the file chooser in the setup window starts, and where the default export is looked for. Put the
+# HubSpot exports here. It is created when missing.
+INPUT_FOLDER = os.path.join(HERE, "input")
+CSV = os.path.join(INPUT_FOLDER, "all-companies.csv")
+# The HubSpot DEALS export (optional). Blank = no deal pipeline at all: the page is then exactly the lifecycle chart. The run
+# replaces it with the file given on the command line (--deals) or picked in the setup window.
+DEALS_CSV = ""
+# Companies are matched to deals with the deals' own "Company name" / e-mail domain / dates when the deals export has no
+# company association column. A deal that cannot be matched becomes a TEMPORARY company named after the deal. Set False to
+# leave such deals out of the chart instead.
+TEMP_COMPANIES_FOR_DEALS = True
+# Pixels between Customer and the deal pipeline (the closed strip, or the header and bar of the open deal pipeline). Both states use
+# the same space so the chart does not jump.
+OPEN_STRIP_PX = 96
+# Pipelines listed here (exact HubSpot names, lowest first) are drawn in this order, below the other pipelines. Pipelines not
+# listed are ordered by the stage they usually sit at: pre-sales pipelines at the bottom, then the rest by size, with
+# post-sales / customer success pipelines at the top.
+DEAL_PIPELINE_ORDER: list[str] = []
+# Stage order inside a pipeline cannot be exported from HubSpot, so it is worked out from the deals' own stage dates (which
+# stage is usually entered before which), with closed lost at the bottom and closed won at the top. To force an order for a
+# pipeline write {"Pipeline name": ["stage 1", "stage 2", ...]} (lowest first, closed stages are added by themselves).
+DEAL_STAGE_ORDER: dict[str, list[str]] = {}
 
 # OUTPUT_ROOT: the folder in which the output of every run is stored. Each run gets its OWN new folder,
-#     <OUTPUT_ROOT>/<client-name>/<yyyy-mm-dd-hh-mm-ss>/
+#     <OUTPUT_ROOT>/<client-name>/<yyyy-mm-dd-hh-mm-ss>/   (OUTPUT_ROOT is the "output" folder next to the script)
 # holding index.html and the assets folder (and the PNG when SAVE_PNG is on), so an older run is never
 # overwritten. The client name is found from HUBSPOT_PORTAL_ID in the HUBSPOT_ACCOUNTS list (so it is the name
 # picked in the setup window's drop-down), written in lower case with every run of spaces and special
 # characters turned into one hyphen. See client_folder_name() and make_output_folder().
-OUTPUT_ROOT = HERE
+OUTPUT_ROOT = os.path.join(HERE, "output")
+# ERRORS_ROOT: a run that had any warning or error also writes errors/<client-name>/<same name as its output folder>.log with
+# every one of them. A clean run writes nothing there.
+ERRORS_ROOT = os.path.join(HERE, "errors")
 # --- Access ------------------------------------------------------------------
 # Visitors must type the PASSWORD to see anything. The whole page (chart and company
 # data) is encrypted with it, so it cannot be read from the page source. Use a long one.
@@ -236,12 +297,21 @@ SAVE_PNG = False            # the PNG is NOT password protected, do not share it
 # --- Ribbon width scaling ----------------------------------------------------
 # The ribbon's drawn width is a transformed version of the real company count, so huge
 # flows shrink and tiny flows stay visible. Hover text always shows the REAL count.
-#   "log"  : width ~ log(1 + count)   strongest compression (default)
+#   "log"  : width ~ log10(count)     a group of 1 company gets the minimum width (see MIN_WIDTH_SHARE)
+#   "ln"   : width ~ ln(1 + count)    natural log, shifted by 1 so 1 company is a little wider than 0 (default)
+#   "cbrt" : width ~ cube root of count   gentler than the logs, stronger than sqrt
 #   "sqrt" : width ~ sqrt(count)      gentler compression
 #   "none" : width ~ count            true proportions
+#   "fit"  : the natural log widths, with the whole chart made exactly as tall as the window, so no scrolling up
+#            and down is needed (the page works this out from the size of the window; Python only prepares it)
+# This is the scale the page OPENS with; the report has a drop-down to switch between all six.
+# Note: log10 and ln differ only by a constant factor, so they would draw the SAME picture. They differ here
+# because "log" uses count and "ln" uses 1 + count, which is what makes the two pictures different.
 # Example: 28,000 companies and 1 company differ 28,000x in reality but only about 15x
-# on screen with "log", so the single company is still visible.
-SCALE = "log"
+# on screen with "ln", so the single company is still visible.
+SCALE = "ln"
+# FIT_BASE_SCALE: the width rule the "fit" scale uses (one of "log", "ln", "cbrt", "sqrt", "none").
+FIT_BASE_SCALE = "ln"
 # MIN_WIDTH_SHARE: no ribbon is drawn thinner than this fraction of the widest ribbon.
 MIN_WIDTH_SHARE = 0.02    # no ribbon is drawn thinner than this share of the widest ribbon
 
@@ -250,21 +320,23 @@ MIN_WIDTH_SHARE = 0.02    # no ribbon is drawn thinner than this share of the wi
 COUNT_BACKFILL_AS_MOVE = False
 
 # The Random success button picks a charted company that
-#   * is NOW in the OPP or CUSTOMER bucket,
+#   * is NOW in the OPP or CUSTOMER bucket, or in a deal pipeline stage (any stage except Closed Lost) in the latest month,
 #   * was not always there: it STARTED below MQL (as a Subscriber or Lead, not created at MQL or SQL),
-#   * PASSED THROUGH BOTH MQL AND SQL without skipping a step: its journey has MQL followed directly by SQL,
-#     each with its own date, and
+#   * PASSED THROUGH AT LEAST ONE of MQL or SQL (it does not need both),
+#   * is not in Other now (a visit to Other and back is fine), and
 #   * was created BEFORE the date RANDOM_CREATED_BEFORE below (YYYY-MM-DD).
-# The company's JOURNEY is used (see is_success_journey), not the month-end snapshots, so a company that went
-# Lead, MQL, SQL and Opp inside ONE month qualifies. Stages stamped at the same minute are one point of the
-# journey, so they count as skipped; a date at the HubSpot backfill minute is not a real move (unless
-# COUNT_BACKFILL_AS_MOVE is True). (Created recently = probably still a plain Subscriber, which makes a dull
+# The Random qualified lead button uses the same date and picks a charted company that is NOW in MQL or SQL
+# and was a Subscriber or Lead before (see is_qualified_lead_company).
+# The company's own "Date entered" stage dates are used (see is_success_company), not the month-end snapshots, so a
+# company that went Lead, MQL, SQL and Opp inside ONE month qualifies, and so does one whose MQL or SQL date equals
+# its Opp date (HubSpot stamps the stages it jumped over). A date at the HubSpot backfill minute is not a real move
+# (unless COUNT_BACKFILL_AS_MOVE is True). (Created recently = probably still a plain Subscriber, which makes a dull
 # example.) The plain Random button is NOT limited by any of this: it can pick any charted company.
-RANDOM_CREATED_BEFORE = "2026-09-01"
+RANDOM_CREATED_BEFORE = date.today().replace(day=1).isoformat()   # the first day of the current month (built on Jan 1 or Jan 31: Dec and earlier; on Dec 31: Nov and earlier)
 
 # MIN_COL_PX: every month gets at least this many pixels of width. If the months do not
 # fit on a normal screen the chart becomes wider than the window and scrolls sideways.
-MIN_COL_PX = 150          # each month gets at least this many pixels, so labels never touch; wide charts scroll sideways
+MIN_COL_PX = 190          # each month gets at least this many pixels, so labels never touch; wide charts scroll sideways
 
 # Every stage gets its own horizontal band so a box never sits at the same height as a
 # different stage in another month. The tallest box of a stage sets the height of its band,
@@ -280,7 +352,7 @@ BOX_WIDTH_PX = 32         # width in pixels of each stage box
 
 
 # The page heading the window starts with. Choosing a client puts the client's name in front of it.
-DEFAULT_HEADING = "Funnel Tracking"
+DEFAULT_HEADING = "Revenue Engine"
 
 
 # =============================================================================
@@ -302,11 +374,15 @@ class RunSettings:
     autodetect: bool = AUTODETECT_DATE            # start at the oldest company?
     start: pd.Timestamp = START                   # first date on the chart (ignored when autodetect is on)  # pyright: ignore[reportAssignmentType]
     save_png: bool = SAVE_PNG                     # also write the (unprotected) PNG?
-    scale: str = SCALE                            # ribbon width scale: log, sqrt or none
+    scale: str = SCALE                            # ribbon width scale the page opens with: log, ln, cbrt, sqrt, none or fit
     random_before: str = RANDOM_CREATED_BEFORE    # "Random success" picks companies created before this (YYYY-MM-DD)
     pre_name: str = PRE_BUCKET_NAME               # label of the box for companies created before the start
     csv: str = CSV                                # the HubSpot export to read
+    deals_csv: str = DEALS_CSV                    # the HubSpot deals export (blank = no deal pipeline)
+    input_notes: tuple = ()                       # what the scan of the input folder decided (shown in the setup window)
     show_dialog: bool = SHOW_DIALOG               # open the setup window first?
+    show_progress: bool = SHOW_PROGRESS           # show the progress window while building?
+    password_copied: bool = False                 # the setup window copied the password to the clipboard
     open_browser: bool = True                     # open the finished page in the browser?
     # The moment that names the run's output folder (the setup window replaces it with the Run click time).
     run_time: datetime = field(default_factory=datetime.now)
