@@ -26,6 +26,12 @@
   <!-- Camera button: saves a picture of the page (hidden until a company is selected). -->
   <button id="snap" title="Save a picture of this page">&#128247;</button><span id="snapmsg"></span>
   <button id="copyfunnel" type="button" title="Copy the funnel numbers of every month as text" style="padding:0 12px;font-size:14px;line-height:1;margin-left:6px;cursor:pointer">Copy funnel</button>
+  <button id="hidedown" type="button" title="Hide the dark grey ribbons that show companies moving down the funnel. The numbers do not change." style="padding:0 12px;font-size:14px;line-height:1;margin-left:6px;cursor:pointer">Hide Downward Movement</button>
+  <select id="scale" title="How wide the ribbons are drawn. The numbers do not change." style="font-size:14px;margin-left:6px;cursor:pointer">
+    <option value="log">Ribbon width: Log</option>
+    <option value="sqrt">Ribbon width: Square root</option>
+    <option value="none">Ribbon width: True size</option>
+  </select>
   <div id="info"></div>
 </div>
 <!-- The chart box: the scrolling chart (inserted by Python) with the frozen month row and the empty highlight
@@ -96,7 +102,7 @@
       <li>Every box shows two numbers, for example <b>287</b> and <b>(300)</b>. The first is how many companies are IN that stage at the end of the month. The bracketed number is how many have EVER been in that stage up to and including that month, so it never goes down.</li>
       <li>Above each month you see how many companies are new that month, how many were carried over from earlier months, and the total.</li>
       <li>The first column on the left holds companies that were created before the chart starts. Its label tells you what it contains.</li>
-      <li>Ribbon colours: grey means the companies stayed in the same stage, a colour means they moved up, dark grey means they moved down. Hover over a ribbon to see the exact number of companies. Ribbon widths are scaled so small groups stay visible, so compare the numbers, not the widths.</li>
+      <li>Ribbon colours: grey means the companies stayed in the same stage, a colour means they moved up, dark grey means they moved down. Hover over a ribbon to see the exact number of companies. Ribbon widths are scaled so small groups stay visible (see Ribbon width below), so compare the numbers, not the widths.</li>
       <li>Click a ribbon to list the companies that made that move between two month ends (or from the first column into a stage). The window says whether they stayed, moved up or moved down.</li>
       <li>If a short orange note appears under a month name, it explains something that happened that month, such as a bulk import, so the jump is not read as growth. Some stage boxes may also show a short description when you hover over them.</li>
     </ul>
@@ -116,6 +122,8 @@
       <li><b>Random success</b>: picks a company that is now an Opportunity or Customer, started below MQL, and passed through MQL or SQL (one of them is enough). A company that went to Other and came back can still qualify, but one that is in Other now cannot. It is limited to companies created before a cut-off date set when the page was built. Good for showing a typical success story.</li>
       <li><b>Random qualified lead</b>: picks a company that is in MQL or SQL right now and was a Subscriber or Lead before. It uses the same cut-off date as Random success. Good for showing a client a lead that has just qualified.</li>
       <li><b>Copy funnel</b>: copies the funnel as plain text you can paste into an email or a document. For each month (newest first) it lists the first stage (Subscriber, Prospect or Target, as that company calls it), Lead, MQL, SQL, Opp and Customer with how many companies have ever been in that stage, and in brackets how many were added that month (~ means no change).</li>
+      <li><b>Hide Downward Movement</b>: hides the dark grey ribbons that show companies moving back down the funnel, so only the stayed and moved-up ribbons are left. Click it again (it then reads Show Downward Movement) to bring them back. Only the picture changes: every number, popup and company list stays the same, and the ribbons you hide cannot be clicked.</li>
+      <li><b>Ribbon width</b> (the drop-down): changes how wide the ribbons and boxes are drawn. Log squeezes big and small groups closest together, Square root is gentler, and True size draws every group at its real proportion. The numbers in the hover text and popups are always the real counts.</li>
       <li><b>Camera</b> (appears once a company is selected): saves one picture of the page with the heading, the company panel and the chart with its pink line. Chrome and Edge ask where to save it. Some privacy settings in Firefox save an SVG picture instead of a PNG.</li>
     </ul>
 
