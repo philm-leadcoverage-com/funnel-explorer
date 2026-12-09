@@ -77,7 +77,42 @@ DETAIL_LINES = [
      "Original Traffic Source Drill-Down 2"],
     # How the company record was created in HubSpot.
     ["Record source", "Record source detail 1", "Record source detail 2", "Record source detail 3"],
+    # Marketing attribution (ITF and others have these on companies and on deals).
+    ["Marketing Sourced", "Marketing Influenced"],
 ]
+
+# Fields found by PATTERN instead of by exact name, on BOTH companies and deals. Every column of the export whose header
+# matches one of these (capitals ignored) is added to the details after the fields above, in the order of the export.
+# The roll-up fields differ from portal to portal ("Roll up", "Rollup", "Roll-up", "Rollup of ..."), so they are found
+# by pattern. Add a pattern to include more families of fields; use [] for none.
+DETAIL_PATTERNS = [
+    r"roll[\s_-]*up",                                   # Roll up / Rollup / Roll-up / Roll_up anywhere in the name
+    r"^marketing[\s_-]*(sourced|influenced)\b",         # Marketing Sourced / Marketing Influenced (and "... Deal" variants)
+]
+
+
+def pattern_columns(header, taken=()):
+    """Columns of an export that match DETAIL_PATTERNS and are not already listed.
+
+    Args:
+        header: The column names of the export.
+        taken: Names (any capitals) that are already used, so they are not listed twice.
+
+    Returns:
+        The matching column names, in the export's order.
+    """
+    import re
+    done = {str(t).strip().lower() for t in taken}
+    rules = [re.compile(p, re.IGNORECASE) for p in DETAIL_PATTERNS]
+    out = []
+    for c in header:
+        key = str(c).strip().lower()
+        if key in done or not key:
+            continue
+        if any(r.search(key) for r in rules):
+            out.append(c)
+            done.add(key)
+    return out
 # LOGO_URL_COLUMN: the export column that holds a company's logo web address. The logo is shown
 # next to the company's details when it is selected. "" = no logos.
 LOGO_URL_COLUMN = "Logo URL"
