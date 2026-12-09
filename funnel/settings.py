@@ -130,7 +130,7 @@ SOURCE_NOTICE_OWNER = "LeadCoverage"
 #                  bucket (or is left out, see PRE_BUCKET_MIN_STAGE).
 AUTODETECT_DATE = False
 # START: the first date shown on the chart (only used when AUTODETECT_DATE is False).
-START = pd.Timestamp("2025-01-01")
+START = pd.Timestamp(os.environ.get("FUNNEL_START", "2025-01-01"))
 # PRE_BUCKET_NAME: the label of the extra box on the far left (companies older than START).
 # The setup window asks for it too and starts with the text below. This text is used as written
 # when SHOW_DIALOG is False, and when the window's "Pre-bucket name" box is left blank.
