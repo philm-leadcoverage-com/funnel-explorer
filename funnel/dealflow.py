@@ -151,19 +151,26 @@ def apply_open_chart(ctx: Context) -> None:
     The lifecycle levels keep their ids (Customer stays 6); the deal stages are ids 7 and up and ``ctx.rank`` says where
     each id sits from bottom to top. Step 5 reads ``rank``, ``band_colors``, ``ever_extra`` and ``label_hook``.
     """
-    from bisect import bisect_left
-
     from .settings import BAND_COLORS
     deals = ctx.deals
-    K, month_ends = ctx.K, ctx.month_ends
+    K = ctx.K
     kinds, order, pos = deal_kind_by_level(deals), ctx.order, ctx.deal_pos
     colors = deal_stage_colors(deals)
     names = {s["id"]: s["name"] for s in deals.stages}
     ctx.deals_open = True
     ctx.snap = ctx.open_snap
-    ctx.rank = order
-    ctx.labels = list(ctx.labels) + [s["name"] for s in deals.stages]
-    ctx.band_colors = list(BAND_COLORS) + [colors[s["id"]] for s in deals.stages]
+    nlife = len(ctx.BUCKET_KEYS)
+    # Every pipeline also gets a SUMMARY box (its collapsed form): ids after the stages. A collapsed pipeline is drawn as that box
+    # and the ribbons run through it; an open one as its stages. Both sets of boxes and ribbons are in the chart and the page
+    # switches between them (see sankey.py: form_map).
+    stage_pipe = {s["id"]: p for p, pipe in enumerate(deals.pipelines) for s in pipe["stages"]}
+    pipe_levels = [nlife + len(deals.stages) + p for p in range(len(deals.pipelines))]
+    ctx.pipe_levels = pipe_levels
+    ctx.form_map = {lv: pipe_levels[p] for lv, p in stage_pipe.items()}
+    ctx.rank = list(order) + [min(order[s["id"]] for s in pipe["stages"]) + 0.5 for pipe in deals.pipelines]
+    ctx.labels = list(ctx.labels) + [s["name"] for s in deals.stages] + [pipe["name"] for pipe in deals.pipelines]
+    ctx.band_colors = (list(BAND_COLORS) + [colors[s["id"]] for s in deals.stages]
+                       + [PIPE_COLORS[p % len(PIPE_COLORS)] for p in range(len(deals.pipelines))])
     ctx.strip_below = ctx.BUCKET_KEYS.index("CUSTOMER")      # the bar of the open deal flow and its header sit under Customer
     ctx.strip_px = OPEN_STRIP_PX
     # --- the journeys with the stages of the company's pink deal merged in, and every deal's stages for the ever counts ---
@@ -182,6 +189,10 @@ def apply_open_chart(ctx: Context) -> None:
                 for t, lv in deals.timeline[j]:
                     if lv not in first or t < first[lv]:
                         first[lv] = t
+        for lv, t in list(first.items()):                    # the summary box of a pipeline: the first time any of its stages was entered
+            sm = pipe_levels[stage_pipe[lv]]
+            if sm not in first or t < first[sm]:
+                first[sm] = t
         n_life = 0 if i in temp else len(lvls)
         tagged = [(t, 0 if p < n_life else 1, p, lv) for p, (t, lv) in enumerate(ev)]
         tagged.sort(key=lambda x: (x[0], x[1], x[2]))
@@ -195,37 +206,62 @@ def apply_open_chart(ctx: Context) -> None:
         extra.append(first)
     ctx.paths = new_paths
     ctx.ever_extra = extra
-    # --- the box text of deal stages: Logos X (xx) Deals Y [yy] ---
+    # --- the box text of deal stages and pipelines: Logos X (xx) Deals Y [yy] ---
+    deals_in, deals_ever = deal_box_counts(ctx, {lv: [lv, ctx.form_map[lv]] for lv in ctx.form_map})
+
+    def short(text: str) -> str:
+        text = strip_icons(text)
+        return text if len(text) <= 22 else text[:21].rstrip() + "..."
+
+    names.update({pipe_levels[p]: pipe["name"] for p, pipe in enumerate(deals.pipelines)})
+    ctx.label_hook = _box_label_hook(names, nlife, deals_in, deals_ever, short)
+    ctx.min_band = (nlife, 50)
+    pipe_of = stage_pipe
+    ctx.level_tips = {lv: f"{names[lv]}<br>Deal pipeline: {deals.pipelines[pipe_of[lv]]['name']}" for lv in pipe_of}
+    ctx.level_tips.update({pipe_levels[p]: f"{pipe['name']}<br>Deal pipeline, collapsed: click its name to open the stages"
+                           for p, pipe in enumerate(deals.pipelines)})
+
+
+def deal_box_counts(ctx: Context, targets: dict):
+    """Deals in each box per month, and deals that ever were in it, for boxes that stand for one or several deal stages.
+
+    Args:
+        ctx: The context (deal positions and timelines).
+        targets: deal stage id -> the level ids of the boxes that stage counts for (its own box, its pipeline's box ...).
+
+    Returns:
+        ``(deals_in[k, level], deals_ever[k, level])``.
+    """
+    from bisect import bisect_left
+    deals, pos, K, month_ends = ctx.deals, ctx.deal_pos, ctx.K, ctx.month_ends
     n_lv = len(ctx.labels)
     deals_in = np.zeros((K, n_lv), dtype=int)
     first_k = np.zeros((K + 1, n_lv), dtype=int)
     for j in ctx.deal_idx:
         for k in range(K):
             if pos[j, k] >= 0:
-                deals_in[k, int(pos[j, k])] += 1
+                for tg in set(targets.get(int(pos[j, k]), ())):
+                    deals_in[k, tg] += 1
         seen = {}
         for t, lv in deals.timeline[j]:
             k0 = bisect_left(month_ends, t)
-            if k0 < K and (lv not in seen or k0 < seen[lv]):
-                seen[lv] = k0
-        for lv, k0 in seen.items():
-            first_k[k0, lv] += 1
-    deals_ever = np.cumsum(first_k[:K], axis=0)
-    nlife = len(ctx.BUCKET_KEYS)
+            if k0 < K:
+                for tg in set(targets.get(lv, ())):
+                    if tg not in seen or k0 < seen[tg]:
+                        seen[tg] = k0
+        for tg, k0 in seen.items():
+            first_k[k0, tg] += 1
+    return deals_in, np.cumsum(first_k[:K], axis=0)
 
-    def short(text: str) -> str:
-        text = strip_icons(text)
-        return text if len(text) <= 22 else text[:21].rstrip() + "..."
 
+def _box_label_hook(names: dict, nlife: int, deals_in, deals_ever, short):
+    """The box text of a deal box: name, logos here (ever), deals here [ever]."""
     def hook(k: int, lvl: int, here: int, ever: int):
         if lvl < nlife:
             return None
         return (f"{short(names[lvl])}<br>Logos {here:,} ({ever:,})"
                 f"<br>Deals {int(deals_in[k, lvl]):,} [{int(deals_ever[k, lvl]):,}]")
-    ctx.label_hook = hook
-    ctx.min_band = (nlife, 50)
-    pipe_of = {s["id"]: p for p, pipe in enumerate(deals.pipelines) for s in pipe["stages"]}
-    ctx.level_tips = {lv: f"{names[lv]}<br>Deal pipeline: {deals.pipelines[pipe_of[lv]]['name']}" for lv in names}
+    return hook
 
 
 def prepare_chart_for_variant(ctx: Context) -> None:
@@ -237,6 +273,8 @@ def prepare_chart_for_variant(ctx: Context) -> None:
     ctx.label_hook = None
     ctx.strip_below = None
     ctx.flow_level = None
+    ctx.form_map = None
+    ctx.pipe_levels = None
     ctx.strip_px = 0
     ctx.min_band = None
     ctx.level_tips = None
@@ -265,12 +303,10 @@ def apply_collapsed_chart(ctx: Context) -> None:
     opp = ctx.BUCKET_KEYS.index("OPP")
     colors = deal_stage_colors(deals)
     ctx.flow_level = flow
-    ctx.strip_below = ctx.BUCKET_KEYS.index("CUSTOMER")
-    ctx.strip_px = OPEN_STRIP_PX
     ctx.rank = list(ctx.order) + [ctx.order[opp] + 0.5]       # just above Opportunity, below every real deal stage and Customer
     ctx.labels = list(ctx.labels) + [s["name"] for s in deals.stages] + ["Deal flow"]
     ctx.band_colors = list(BAND_COLORS) + [colors[s["id"]] for s in deals.stages] + ["#0f766e"]
-    ctx.min_band = (nlife, 15)
+    ctx.min_band = (nlife, 50)
     ctx.snap = np.where((ctx.open_snap >= nlife) & (ctx.open_snap != NONE), flow, ctx.open_snap)
     temp = _temporary_rows(ctx)
     kinds, order, pos = deal_kind_by_level(deals), ctx.order, ctx.deal_pos
@@ -300,6 +336,10 @@ def apply_collapsed_chart(ctx: Context) -> None:
         extra.append(first)
     ctx.paths = new_paths
     ctx.ever_extra = extra
+    names = {s["id"]: s["name"] for s in deals.stages}
+    names[flow] = "Deal flow"
+    deals_in, deals_ever = deal_box_counts(ctx, {s["id"]: [flow] for s in deals.stages})
+    ctx.label_hook = _box_label_hook(names, nlife, deals_in, deals_ever, lambda text: text)
 
 
 def pick_pink(here: list[int], pos, k: int, kinds: dict, order: list[int]) -> int:
@@ -469,7 +509,8 @@ def deal_page_data(ctx: Context) -> tuple[dict | None, dict]:
                    "color": PIPE_COLORS[p % len(PIPE_COLORS)]} for p, pipe in enumerate(deals.pipelines)],
         "order": [int(v) for v in ctx.order],
         "open": 1 if ctx.deals_open else 0,
-        "flowLevel": ctx.flow_level,                                # the id of the closed chart's one Deal flow box (None when open)
+        "flowLevel": ctx.flow_level,
+        "pipeLevels": ctx.pipe_levels,                              # the open chart's summary box of every pipeline (None when closed)                                # the id of the closed chart's one Deal flow box (None when open)
         "orphans": int(ctx.deals.summary.get("temporary", 0)),      # temporary companies (deals without a connected company)
         "counts": ctx.deal_counts,
         "deals": records,
