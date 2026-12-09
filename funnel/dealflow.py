@@ -1,7 +1,7 @@
-"""Step 4b: where every company and every deal is at the end of each month once the deal flow is added.
+"""Step 4b: where every company and every deal is at the end of each month once the deal pipeline is added.
 
-The deal flow sits between Opportunity and Customer. In the OPEN chart a company that has a deal is drawn in the stage of its
-deal instead of in Opportunity; a company that has no deal is drawn as before. The lifecycle chart (the deal flow closed) is
+The deal pipeline sits between Opportunity and Customer. In the OPEN chart a company that has a deal is drawn in the stage of its
+deal instead of in Opportunity; a company that has no deal is drawn as before. The lifecycle chart (the deal pipeline closed) is
 the old chart and is not touched: ``ctx.snap`` stays as it is. This step adds ``ctx.open_snap`` (the same table with deal
 stages in it) and the per-deal tables the page needs.
 
@@ -122,7 +122,7 @@ def step4b_deal_positions(ctx: Context) -> None:
 
 
 def deal_month_counts(ctx: Context) -> list:
-    """Per month column ``[new deals, carried over, total]`` for the deal flow header (same idea as the company header)."""
+    """Per month column ``[new deals, carried over, total]`` for the deal pipeline header (same idea as the company header)."""
     pos = ctx.deal_pos
     out = []
     if pos is None or len(ctx.deal_idx) == 0:
@@ -146,7 +146,7 @@ def strip_icons(text: str) -> str:
 
 
 def apply_open_chart(ctx: Context) -> None:
-    """Turn this variant into the chart with the deal flow OPEN (deal stages between Opportunity and Customer).
+    """Turn this variant into the chart with the deal pipeline OPEN (deal stages between Opportunity and Customer).
 
     The lifecycle levels keep their ids (Customer stays 6); the deal stages are ids 7 and up and ``ctx.rank`` says where
     each id sits from bottom to top. Step 5 reads ``rank``, ``band_colors``, ``ever_extra`` and ``label_hook``.
@@ -171,7 +171,7 @@ def apply_open_chart(ctx: Context) -> None:
     ctx.labels = list(ctx.labels) + [s["name"] for s in deals.stages] + [pipe["name"] for pipe in deals.pipelines]
     ctx.band_colors = (list(BAND_COLORS) + [colors[s["id"]] for s in deals.stages]
                        + [PIPE_COLORS[p % len(PIPE_COLORS)] for p in range(len(deals.pipelines))])
-    ctx.strip_below = ctx.BUCKET_KEYS.index("CUSTOMER")      # the bar of the open deal flow and its header sit under Customer
+    ctx.strip_below = ctx.BUCKET_KEYS.index("CUSTOMER")      # the bar of the open deal pipeline and its header sit under Customer
     ctx.strip_px = OPEN_STRIP_PX
     # --- the journeys with the stages of the company's pink deal merged in, and every deal's stages for the ever counts ---
     new_paths, extra = [], []
@@ -288,10 +288,10 @@ def prepare_chart_for_variant(ctx: Context) -> None:
 
 
 def apply_collapsed_chart(ctx: Context) -> None:
-    """Turn this variant into the chart with the deal flow CLOSED.
+    """Turn this variant into the chart with the deal pipeline CLOSED.
 
-    Closing the deal flow only folds its stages into ONE box per month ("Deal flow"), it does not make the deals disappear:
-    a company whose stage is a deal stage that month sits in that box, so its ribbon runs Opportunity > Deal flow > Customer
+    Closing the deal pipeline only folds its stages into ONE box per month ("Deal Pipeline"), it does not make the deals disappear:
+    a company whose stage is a deal stage that month sits in that box, so its ribbon runs Opportunity > Deal Pipeline > Customer
     like every other ribbon. The box sits between Opportunity and Customer; the 15 px strip with the Open button stays
     under the Customer band.
     """
@@ -299,12 +299,12 @@ def apply_collapsed_chart(ctx: Context) -> None:
     deals = ctx.deals
     K, NONE = ctx.K, ctx.NONE
     nlife, n_deal = len(ctx.BUCKET_KEYS), len(deals.stages)
-    flow = nlife + n_deal                                    # the id of the one Deal flow level (after every real deal stage)
+    flow = nlife + n_deal                                    # the id of the one Deal Pipeline level (after every real deal stage)
     opp = ctx.BUCKET_KEYS.index("OPP")
     colors = deal_stage_colors(deals)
     ctx.flow_level = flow
     ctx.rank = list(ctx.order) + [ctx.order[opp] + 0.5]       # just above Opportunity, below every real deal stage and Customer
-    ctx.labels = list(ctx.labels) + [s["name"] for s in deals.stages] + ["Deal flow"]
+    ctx.labels = list(ctx.labels) + [s["name"] for s in deals.stages] + ["Deal Pipeline"]
     ctx.band_colors = list(BAND_COLORS) + [colors[s["id"]] for s in deals.stages] + ["#0f766e"]
     ctx.min_band = (nlife, 50)
     ctx.snap = np.where((ctx.open_snap >= nlife) & (ctx.open_snap != NONE), flow, ctx.open_snap)
@@ -337,7 +337,7 @@ def apply_collapsed_chart(ctx: Context) -> None:
     ctx.paths = new_paths
     ctx.ever_extra = extra
     names = {s["id"]: s["name"] for s in deals.stages}
-    names[flow] = "Deal flow"
+    names[flow] = "Deal Pipeline"
     deals_in, deals_ever = deal_box_counts(ctx, {s["id"]: [flow] for s in deals.stages})
     ctx.label_hook = _box_label_hook(names, nlife, deals_in, deals_ever, lambda text: text)
 
@@ -510,7 +510,7 @@ def deal_page_data(ctx: Context) -> tuple[dict | None, dict]:
         "order": [int(v) for v in ctx.order],
         "open": 1 if ctx.deals_open else 0,
         "flowLevel": ctx.flow_level,
-        "pipeLevels": ctx.pipe_levels,                              # the open chart's summary box of every pipeline (None when closed)                                # the id of the closed chart's one Deal flow box (None when open)
+        "pipeLevels": ctx.pipe_levels,                              # the open chart's summary box of every pipeline (None when closed)                                # the id of the closed chart's one Deal Pipeline box (None when open)
         "orphans": int(ctx.deals.summary.get("temporary", 0)),      # temporary companies (deals without a connected company)
         "counts": ctx.deal_counts,
         "deals": records,
