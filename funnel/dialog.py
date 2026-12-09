@@ -72,6 +72,7 @@ def default_setup_values(cfg: RunSettings) -> dict[str, Any]:
         "pre_name": cfg.pre_name,                    # label of the box for companies created before the start date
         "csv": cfg.csv if os.path.isfile(cfg.csv) else "",      # pre-select the default export when it exists
         "deals_csv": cfg.deals_csv if cfg.deals_csv and os.path.isfile(cfg.deals_csv) else "",
+        "input_notes": list(cfg.input_notes),           # what the scan of the input folder found (shown under the file boxes)
     }
 
 
@@ -249,10 +250,14 @@ class SetupWindow:
         ttk.Label(frame, text="Stage buckets, labels, colors and the other settings are still set in the "
                               "constants block at the top of the script.",
                   foreground="#666").grid(row=11, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        notes = defaults.get("input_notes") or []
+        if notes:                                       # what the input folder scan chose, and anything that did not fit
+            ttk.Label(frame, text="Input folder scan:\n" + "\n".join(notes), foreground="#555", justify="left",
+                      wraplength=640).grid(row=12, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         # --- buttons -------------------------------------------------------------------
         buttons = ttk.Frame(frame)
-        buttons.grid(row=12, column=0, columnspan=3, sticky="e", pady=(14, 0))
+        buttons.grid(row=13, column=0, columnspan=3, sticky="e", pady=(14, 0))
         ttk.Button(buttons, text="Cancel", command=self._on_cancel).pack(side="right", padx=(8, 0))
         ttk.Button(buttons, text="Run", command=self._on_run).pack(side="right")
         self.root.bind("<Return>", lambda _event: self._on_run())
