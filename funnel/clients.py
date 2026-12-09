@@ -110,6 +110,13 @@ ACCOUNT_STAGE_LABELS = {
     "20889631": {"SUBSCRIBER": "Prospect"},    # Unilog: its HubSpot stage is "Subscriber" but the chart says Prospect
 }
 
+# --- Passwords that are NOT the automatic "<client>-funnel" ----------------------------------
+# portal ID -> the password the setup window fills in for that client. Every client that is not listed here gets the
+# automatic password (see ``password_for_client``).
+ACCOUNT_PASSWORDS = {
+    "20889631": "david-funnel-tracking",        # Unilog
+}
+
 # The first entry of the portal drop-down: it shows a box where any other portal ID can be typed.
 OTHER_PORTAL_LABEL = "Other - Type ID"
 
@@ -169,21 +176,33 @@ def client_slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
-def password_for_client(name: str) -> str:
-    """Make the automatic password for a client: lower case, hyphens, then ``-funnel``.
+def password_for_client(name: str, portal_id: str = "") -> str:
+    """Make the password the setup window fills in for a client.
 
-    Every run of spaces and special characters becomes ONE hyphen, and hyphens at the ends are
-    dropped: ``"Century Supply Chain Solutions"`` -> ``"century-supply-chain-solutions-funnel"``,
-    ``"W.B. Skinner"`` -> ``"w-b-skinner-funnel"``.
+    A client listed in ACCOUNT_PASSWORDS (by portal ID) gets that password. Every other client gets the
+    automatic one: lower case, hyphens, then ``-funnel``. Every run of spaces and special characters becomes
+    ONE hyphen, and hyphens at the ends are dropped: ``"Century Supply Chain Solutions"`` ->
+    ``"century-supply-chain-solutions-funnel"``, ``"W.B. Skinner"`` -> ``"w-b-skinner-funnel"``.
     """
+    if portal_id.strip() in ACCOUNT_PASSWORDS:
+        return ACCOUNT_PASSWORDS[portal_id.strip()]
     slug = client_slug(name)
     return f"{slug}-funnel" if slug else "funnel"
 
 
 def heading_for_client(name: str) -> str:
-    """Put the client's name in front of the default page heading: ``"Buchanan Hauling Funnel Tracking"``."""
+    """Put the client's name in front of the default page heading: ``"Buchanan Hauling Revenue Engine"``."""
     return f"{name} {DEFAULT_HEADING}"
 
+
+
+def client_name(portal_id: str) -> str:
+    """The client's name for a portal ID (as listed in HUBSPOT_ACCOUNTS), or "" when it is not listed."""
+    portal = portal_id.strip()
+    for name, listed_id in HUBSPOT_ACCOUNTS:
+        if listed_id == portal:
+            return name
+    return ""
 
 
 def client_folder_name(portal_id: str) -> str:
