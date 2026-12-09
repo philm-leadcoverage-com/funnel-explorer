@@ -236,13 +236,21 @@ SAVE_PNG = False            # the PNG is NOT password protected, do not share it
 # --- Ribbon width scaling ----------------------------------------------------
 # The ribbon's drawn width is a transformed version of the real company count, so huge
 # flows shrink and tiny flows stay visible. Hover text always shows the REAL count.
-#   "log"  : width ~ log(1 + count)   strongest compression (default)
+#   "log"  : width ~ log10(count)     a group of 1 company gets the minimum width (see MIN_WIDTH_SHARE)
+#   "ln"   : width ~ ln(1 + count)    natural log, shifted by 1 so 1 company is a little wider than 0 (default)
+#   "cbrt" : width ~ cube root of count   gentler than the logs, stronger than sqrt
 #   "sqrt" : width ~ sqrt(count)      gentler compression
 #   "none" : width ~ count            true proportions
-# This is the scale the page OPENS with; the report has a drop-down to switch between all three.
+#   "fit"  : the natural log widths, with the whole chart made exactly as tall as the window, so no scrolling up
+#            and down is needed (the page works this out from the size of the window; Python only prepares it)
+# This is the scale the page OPENS with; the report has a drop-down to switch between all six.
+# Note: log10 and ln differ only by a constant factor, so they would draw the SAME picture. They differ here
+# because "log" uses count and "ln" uses 1 + count, which is what makes the two pictures different.
 # Example: 28,000 companies and 1 company differ 28,000x in reality but only about 15x
-# on screen with "log", so the single company is still visible.
-SCALE = "log"
+# on screen with "ln", so the single company is still visible.
+SCALE = "ln"
+# FIT_BASE_SCALE: the width rule the "fit" scale uses (one of "log", "ln", "cbrt", "sqrt", "none").
+FIT_BASE_SCALE = "ln"
 # MIN_WIDTH_SHARE: no ribbon is drawn thinner than this fraction of the widest ribbon.
 MIN_WIDTH_SHARE = 0.02    # no ribbon is drawn thinner than this share of the widest ribbon
 
@@ -305,7 +313,7 @@ class RunSettings:
     autodetect: bool = AUTODETECT_DATE            # start at the oldest company?
     start: pd.Timestamp = START                   # first date on the chart (ignored when autodetect is on)  # pyright: ignore[reportAssignmentType]
     save_png: bool = SAVE_PNG                     # also write the (unprotected) PNG?
-    scale: str = SCALE                            # ribbon width scale: log, sqrt or none
+    scale: str = SCALE                            # ribbon width scale the page opens with: log, ln, cbrt, sqrt, none or fit
     random_before: str = RANDOM_CREATED_BEFORE    # "Random success" picks companies created before this (YYYY-MM-DD)
     pre_name: str = PRE_BUCKET_NAME               # label of the box for companies created before the start
     csv: str = CSV                                # the HubSpot export to read

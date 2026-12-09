@@ -25,7 +25,16 @@ class Context:
     out_dir: Any = None
     plotly_v: Any = None
 
+    # set by the driver before step 2 (see variants.py): which Show/Hide combination this chart is built for, and which
+    # of the combinations make a difference for this export
+    variant: Any = None
+    variant_dims: Any = None
+    kind_cache: Any = None                        # company row -> "success" / "qualified" / "" (shared by every variant)
+    variants: Any = None                          # every variant's finished Context, by variant key (the driver)
+
     # produced by step2_filter_companies
+    n_excluded_default: Any = None
+    n_excluded_shown: Any = None
     all_idx: Any = None
     keep: Any = None
     n_excluded: Any = None
@@ -71,7 +80,9 @@ class Context:
     CHART_W: Any = None
     DOMAIN_TOP: Any = None
     scale_packs: Any = None                       # per ribbon scale: widths, box positions, chart height (step 5)
-    scale_mode: Any = None                        # the ribbon scale the page opens with: log, sqrt or none
+    scale_mode: Any = None                        # the ribbon scale the figure is drawn with: log, ln, cbrt, sqrt or none
+    open_scale: Any = None                        # the scale the page opens with (as scale_mode, or fit)
+    fit_packs: Any = None                         # the ready-made layouts of the fit scale (step 5)
     MARGIN_B: Any = None
     MARGIN_T: Any = None
     OFF: Any = None

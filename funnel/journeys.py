@@ -13,6 +13,37 @@ from .settings import (
 )
 
 
+def random_kind(ctx: Context, i: int) -> str:
+    """Which Random button a company fits: ``"success"``, ``"qualified"`` or ``""`` (neither).
+
+    This is the ONE rule behind the Random success and Random qualified lead buttons and behind the Show only
+    successes and Show only qualified leads choices of the Show/Hide menu (see ``is_success_company`` and
+    ``is_qualified_lead_company``): the company was created before RANDOM_CREATED_BEFORE and is not in Other now, and
+    then either is NOW Opp or Customer and passed through MQL or SQL, or is NOW MQL or SQL and was a Subscriber or Lead.
+    The answer does not depend on which companies are charted, so it is remembered in ``ctx.kind_cache``.
+    """
+    cache = ctx.kind_cache
+    if cache is not None and i in cache:
+        return cache[i]
+    keys = ctx.BUCKET_KEYS
+    sub, lead, mql, sql, opp = (keys.index(k) for k in ("SUBSCRIBER", "LEAD", "MQL", "SQL", "OPP"))
+    other = ctx.OTHER_LEVEL
+    current = ctx.cur_list[i]
+    created = pd.Timestamp(ctx.created_list[i])
+    kind = ""
+    if created < pd.Timestamp(ctx.cfg.random_before) and current >= sub:
+        backfill = None if COUNT_BACKFILL_AS_MOVE else ctx.BACKFILL
+        events = stamped_events(i, ctx.stage_dates, ctx.STAGE_LEVEL, backfill)
+        if current >= opp:
+            if is_success_company(created, events, current, sub, mql, sql, other):
+                kind = "success"
+        elif is_qualified_lead_company(created, events, current, sub, lead, mql, sql, other):
+            kind = "qualified"
+    if cache is not None:
+        cache[i] = kind
+    return kind
+
+
 def step2_filter_companies(ctx: Context) -> None:
     """STEP 2: FILTER.
 
@@ -30,15 +61,17 @@ def step2_filter_companies(ctx: Context) -> None:
     # --- values produced by earlier steps ---
     cfg = ctx.cfg
     (
-        BACKFILL, PRE_MIN, SQL_LEVEL, STAGE_LEVEL, created_list, df, labels, stage_dates, start,
+        BACKFILL, PRE_MIN, SQL_LEVEL, STAGE_LEVEL, cur_list, created_list, df, labels, stage_dates, start,
     ) = (
-        ctx.BACKFILL, ctx.PRE_MIN, ctx.SQL_LEVEL, ctx.STAGE_LEVEL, ctx.created_list, ctx.df,
+        ctx.BACKFILL, ctx.PRE_MIN, ctx.SQL_LEVEL, ctx.STAGE_LEVEL, ctx.cur_list, ctx.created_list, ctx.df,
         ctx.labels, ctx.stage_dates, ctx.start,
     )
 
     print(f"[2/7] Filtering (created before {start:%Y-%m-%d}, or {labels[SQL_LEVEL]}+ before that date) ...")
     keep = []          # created on/after START
     pre_keep = []      # the Pre bucket
+    excl_old = []      # excluded: created before START (shown in the Pre bucket when the Excluded switch is off)
+    excl_sql = []      # excluded: created after START but with a stage date before it (shown as normal companies then)
     skip_reason = {}   # row index -> why a company is not in the chart
     n_old = n_sql_early = 0                                   # counters for the printed summary
     for i in range(len(df)):                                  # i = row number in the CSV
@@ -61,6 +94,7 @@ def step2_filter_companies(ctx: Context) -> None:
                 pre_keep.append(i)                            # qualifies for the Pre bucket
             else:
                 n_old += 1
+                excl_old.append(i)
                 skip_reason[i] = (f"Not in the chart: reached {labels[PRE_MIN]} or above before {start:%b %Y}"
                                   if hi_before else
                                   f"Not in the chart: created before {start:%b %Y} with no move to "
@@ -76,6 +110,7 @@ def step2_filter_companies(ctx: Context) -> None:
         )
         if early_sql:
             n_sql_early += 1
+            excl_sql.append(i)
             skip_reason[i] = f"Not in the chart: reached {labels[SQL_LEVEL]} or above before {start:%b %Y}"
             continue
         keep.append(i)
@@ -87,15 +122,48 @@ def step2_filter_companies(ctx: Context) -> None:
           f"({labels[SQL_LEVEL]}+ before start)")
     # all_idx = the CSV row numbers that will be charted. Order matters: first all the normal
     # companies, then the Pre-bucket companies. pre_mask (step 3) relies on this order.
+    n_excluded_default = len(excl_old) + len(excl_sql)        # the companies the chart leaves out unless the Excluded switch is off
+    print(f"      {n_excluded_default:,} companies in the export are excluded from the chart")
+
+    # --- the Show/Hide choices that change WHICH companies are charted (one chart is built for each combination) ---
+    # show_excluded: the excluded companies join the chart (old ones in the Pre bucket, the others as normal companies);
+    # hide_pre: the Pre bucket is left out; hide_other: the companies that are in Other now are left out.
+    variant = ctx.variant or {}
+    excluded_set = set(excl_old) | set(excl_sql)
+    if variant.get("show_excluded"):
+        keep = keep + excl_sql
+        pre_keep = pre_keep + excl_old
+        for i in excluded_set:
+            skip_reason.pop(i, None)                          # these are charted now
+    if variant.get("hide_pre"):
+        for i in pre_keep:
+            skip_reason[i] = f"Hidden by Show/Hide: starts in {cfg.pre_name}"
+        pre_keep = []
+    if variant.get("hide_other"):
+        other = ctx.OTHER_LEVEL
+        for i in keep + pre_keep:
+            if cur_list[i] == other:
+                skip_reason[i] = "Hidden by Show/Hide: in Other now"
+        keep = [i for i in keep if cur_list[i] != other]
+        pre_keep = [i for i in pre_keep if cur_list[i] != other]
+    only = variant.get("only")
+    if only:                                                  # Show only successes / qualified leads (same rule as Random)
+        why = "Hidden by Show/Hide: not a success" if only == "success" else "Hidden by Show/Hide: not a qualified lead"
+        for i in keep + pre_keep:
+            if random_kind(ctx, i) != only:
+                skip_reason[i] = why
+        keep = [i for i in keep if random_kind(ctx, i) == only]
+        pre_keep = [i for i in pre_keep if random_kind(ctx, i) == only]
     all_idx = keep + pre_keep
+    n_shown_excluded = sum(1 for i in all_idx if i in excluded_set)     # excluded companies that are in this chart
     n_pre = len(pre_keep)                                     # how many companies are in the Pre bucket
-    n_excluded = len(df) - len(all_idx)                       # in HubSpot but not on the chart
-    print(f"      {n_excluded:,} companies in the export are excluded from the chart")
+    n_excluded = 0 if variant.get("show_excluded") else n_excluded_default   # the note "N more in HubSpot excluded"
     print(f"      Charting {len(all_idx):,} companies ({n_pre:,} in {cfg.pre_name})")
 
     # --- values handed to the later steps ---
     ctx.update(
-        all_idx=all_idx, keep=keep, n_excluded=n_excluded,
+        all_idx=all_idx, keep=keep, n_excluded=n_excluded, n_excluded_default=n_excluded_default,
+        n_excluded_shown=max(n_shown_excluded, 0),
         n_pre=n_pre, pre_keep=pre_keep, skip_reason=skip_reason,
     )
 

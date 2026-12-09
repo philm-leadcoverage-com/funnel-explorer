@@ -5,11 +5,13 @@ import base64
 import hashlib
 import html
 import importlib
+import json
 import os
 import pathlib
 import re
 import secrets
 import webbrowser
+import zlib
 from datetime import datetime
 from typing import Any
 
@@ -59,17 +61,12 @@ def build_page_and_write_files(ctx: Context) -> None:
     """
     # --- values produced by earlier steps ---
     cfg = ctx.cfg
-    (
-        CHART_W, banner_text, css_v, data_json, fig, js_v, n_excluded, out_dir, plot_html, plotly_v,
-    ) = (
-        ctx.CHART_W, ctx.banner_text, ctx.css_v, ctx.data_json, ctx.fig, ctx.js_v, ctx.n_excluded,
-        ctx.out_dir, ctx.plot_html, ctx.plotly_v,
+    CHART_W, banner_text, css_v, fig, js_v, out_dir, plotly_v = (
+        ctx.CHART_W, ctx.banner_text, ctx.css_v, ctx.fig, ctx.js_v, ctx.out_dir, ctx.plotly_v,
     )
 
     # wrap_style: a very wide chart gets a fixed pixel width, otherwise it fills the window.
     wrap_style = "width:100%" if CHART_W is None else f"width:{CHART_W}px"
-    # The note under the credit line (empty when nothing is excluded, so the line disappears).
-    excluded_text = f"{n_excluded:,} more in HubSpot excluded from this graph" if n_excluded else ""
     # The moment this script ran, in the computer's own time zone.
     _now = datetime.now().astimezone()
     _tz = _now.tzname() or ""
@@ -78,18 +75,32 @@ def build_page_and_write_files(ctx: Context) -> None:
     created_at_text = f"{_now:%Y-%m-%d %H:%M} {_tz}".strip()
     # The HTML comments in the template are for you, not for the visitor: they are removed.
     page_template = re.sub(r"<!--.*?-->", "", web_file("page.html"), flags=re.DOTALL)
-    # Replace every placeholder in the template. html.escape() makes the text safe inside HTML
-    # (for example & < > and quotes), so a heading like  A & B  cannot break the page.
-    inner_html = (page_template.replace("__HEADING__", html.escape(cfg.heading))          # page title and h1
-                  .replace("__EMAIL__", html.escape(CREATED_BY_EMAIL, quote=True))         # mailto address in the credit line
-                  .replace("__CREATED_BY__", html.escape(CREATED_BY_NAME))                 # name shown in the credit line
-                  .replace("__CREATED_AT__", html.escape(created_at_text))                 # when this run happened
-                  .replace("__PICTURE_CREDIT__",                                           # credit line inside saved pictures
-                           html.escape(f"Created by {PICTURE_CREATED_BY} on {created_at_text}", quote=True))
-                  .replace("__EXCLUDED__", html.escape(excluded_text))                     # "N more in HubSpot excluded ..." note
-                  .replace("__CSS_V__", css_v).replace("__JS_V__", js_v).replace("__PLOTLY_V__", plotly_v)   # cache-busting codes
-                  .replace("__WRAPSTYLE__", wrap_style).replace("__PLOT__", plot_html)     # chart width and the chart itself
-                  .replace("__DATA__", data_json))                                         # the data, replaced last (it is big)
+
+    def inner_page(vctx: Context) -> str:
+        """Fill in the page template for ONE variant (one combination of the Show/Hide choices)."""
+        if vctx.n_excluded:
+            excluded_text = f"{vctx.n_excluded:,} more in HubSpot excluded from this graph"
+        elif vctx.n_excluded_shown:
+            excluded_text = f"{vctx.n_excluded_shown:,} companies excluded by default are shown in this graph"
+        else:
+            excluded_text = ""
+        # Replace every placeholder in the template. html.escape() makes the text safe inside HTML
+        # (for example & < > and quotes), so a heading like  A & B  cannot break the page.
+        return (page_template.replace("__HEADING__", html.escape(cfg.heading))          # page title and h1
+                .replace("__EMAIL__", html.escape(CREATED_BY_EMAIL, quote=True))         # mailto address in the credit line
+                .replace("__CREATED_BY__", html.escape(CREATED_BY_NAME))                 # name shown in the credit line
+                .replace("__CREATED_AT__", html.escape(created_at_text))                 # when this run happened
+                .replace("__PICTURE_CREDIT__",                                           # credit line inside saved pictures
+                         html.escape(f"Created by {PICTURE_CREATED_BY} on {created_at_text}", quote=True))
+                .replace("__EXCLUDED__", html.escape(excluded_text))                     # "N more in HubSpot excluded ..." note
+                .replace("__CSS_V__", css_v).replace("__JS_V__", js_v).replace("__PLOTLY_V__", plotly_v)   # cache-busting codes
+                .replace("__WRAPSTYLE__", wrap_style).replace("__PLOT__", vctx.plot_html)  # chart width and the chart itself
+                .replace("__DATA__", vctx.data_json))                                    # the data, replaced last (it is big)
+
+    # One finished page for every variant (the default first). The password screen holds all of them: the page asks it
+    # for another one when a Show/Hide choice that changes the company list is made.
+    pages = {key: inner_page(vctx) for key, vctx in ctx.variants.items()}
+    default_key = next(iter(pages))
 
     # The password screen is public (anyone can open index.html), so its explanatory comments are
     # removed and its code and styles are minified (level 1 only: no renaming), and it gets the same
@@ -100,33 +111,43 @@ def build_page_and_write_files(ctx: Context) -> None:
         banner_text)
 
     # -----------------------------------------------------------------------------
-    # ENCRYPT (when a password is set) AND WRITE THE FILE
+    # COMPRESS, ENCRYPT AND WRITE THE FILE
     # -----------------------------------------------------------------------------
+    # Every page is compressed (raw deflate, which the browser unpacks itself) and then encrypted with AES-256-GCM.
+    # With no password the pages are still packed the same way, under the fixed word "open", and the password screen
+    # opens by itself.
+    password = cfg.password or "open"
+    # The AES-GCM class from the "cryptography" package (the check at the top of the file
+    # already made sure it is installed when a password is set).
+    AESGCM = load_aesgcm()
+    # salt: random bytes mixed into the key derivation (so equal passwords give different keys). One salt and one key
+    # serve every variant; each variant gets its own iv, the 12 random bytes AES-GCM needs (never reused with one key).
+    salt = secrets.token_bytes(16)
+    # Password -> 32-byte key (PBKDF2-HMAC-SHA256, PBKDF2_ITERATIONS rounds).
+    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS, dklen=32)
+    payloads = {}
+    for name, page_html in pages.items():
+        packer = zlib.compressobj(9, zlib.DEFLATED, -15)      # -15 = raw deflate, no header
+        packed = packer.compress(page_html.encode("utf-8")) + packer.flush()
+        iv = secrets.token_bytes(12)
+        # blob = iv + encrypted page (AES-GCM appends its authentication tag to the end).
+        payloads[name] = base64.b64encode(iv + AESGCM(key).encrypt(iv, packed, None)).decode("ascii")
+    # Put the salt, the pages and their names into the password screen.
+    final_html = (lock_template.replace("__SALT__", base64.b64encode(salt).decode("ascii"))
+                  .replace("__DEFAULT__", default_key)
+                  .replace("__PAYLOADS__", json.dumps(payloads))
+                  .replace("__ITER__", str(PBKDF2_ITERATIONS))
+                  .replace("__AUTO__", "false" if cfg.password else "true"))
     if cfg.password:
-        # The AES-GCM class from the "cryptography" package (the check at the top of the file
-        # already made sure it is installed).
-        AESGCM = load_aesgcm()
-        # salt: random bytes mixed into the key derivation (so equal passwords give different keys).
-        # iv: the "nonce" AES-GCM needs; must be 12 random bytes and never reused with the same key.
-        salt, iv = secrets.token_bytes(16), secrets.token_bytes(12)
-        # Password -> 32-byte key (PBKDF2-HMAC-SHA256, PBKDF2_ITERATIONS rounds).
-        key = hashlib.pbkdf2_hmac("sha256", cfg.password.encode("utf-8"), salt, PBKDF2_ITERATIONS, dklen=32)
-        # blob = salt + iv + encrypted page (AES-GCM appends its authentication tag to the end).
-        blob = salt + iv + AESGCM(key).encrypt(iv, inner_html.encode("utf-8"), None)
-        # Put the Base64 text of the blob into the lock page.
-        final_html = (lock_template.replace("__PAYLOAD__", base64.b64encode(blob).decode("ascii"))
-                      .replace("__ITER__", str(PBKDF2_ITERATIONS)))
-        print("      Page is password protected and encrypted")
+        print(f"      Page is password protected and encrypted ({len(pages)} version(s) of the chart inside)")
     else:
-        # No password: publish the page as it is (anyone with the file can read everything).
-        final_html = inner_html
         print("      WARNING: no password set, the page is readable by anyone with the file")
 
     # Write index.html into this run's folder, next to its assets folder (utf-8 so accents in company names survive).
     out_html = os.path.join(out_dir, "index.html")
     with open(out_html, "w", encoding="utf-8") as f:
         f.write(final_html)
-    print(f"      Saved {out_html}")
+    print(f"      Saved {out_html} ({len(final_html) // 1024 // 1024:,} MB)")
     print(f"      UPLOAD BOTH: index.html and the {ASSETS_FOLDER} folder from {out_dir} (the page shows a message if the folder is missing)")
     # Optional picture of the chart (needs the kaleido package; see the pip install guide).
     if cfg.save_png:

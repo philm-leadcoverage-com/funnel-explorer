@@ -114,7 +114,7 @@ ACCOUNT_STAGE_LABELS = {
 # portal ID -> the password the setup window fills in for that client. Every client that is not listed here gets the
 # automatic password (see ``password_for_client``).
 ACCOUNT_PASSWORDS = {
-    "20889631": "david-lifecycle-access",      # Unilog
+    "20889631": "david-funnel-tracking",        # Unilog
 }
 
 # The first entry of the portal drop-down: it shows a box where any other portal ID can be typed.

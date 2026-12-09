@@ -49,8 +49,13 @@
          height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
   #head, #bar { flex: 0 0 auto; }
   /* Header block: the title, then ONE line: the "companies excluded" note followed by the credit line. */
-  #head h1 { font-size: 24px; margin: 16px 20px 2px; }
-  #meta { font-size: 13px; color: var(--muted); margin: 2px 20px 12px; white-space: nowrap; }
+  /* The title and the note + credit line share ONE line: the title on the left, the note on the right (the same
+     13 px text as before). On a window too narrow for both, the note drops under the title. */
+  #head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 24px; padding: 0 20px 6px; }
+  #head h1 { font-size: 24px; margin: 14px 0 0; }
+  #hlogo { align-self: center; margin: 10px 0 0 14px; line-height: 0; }
+  #hlogo img { height: 28px; width: auto; border-radius: 5px; background: #fff; display: block; }
+  #meta { font-size: 13px; color: var(--muted); margin: 0; white-space: nowrap; text-align: right; margin-left: auto; }
   #excluded { color: var(--muted); }
   /* The excluded note is a link that lists those companies. */
   #excluded a { color: var(--link); text-decoration: underline; cursor: pointer; }
@@ -63,7 +68,7 @@
   #searchrow { position: relative; display: inline-block; vertical-align: middle; }
   /* The search box and the buttons (menu buttons too) have the same height and sit on one line. */
   #q, #bar button, #bar select { box-sizing: border-box; height: 36px; vertical-align: middle; }
-  #q { width: 440px; padding: 0 12px; font-size: 14px; border: 1px solid var(--input-border); border-radius: 8px;
+  #q { width: clamp(120px, 8vw, 440px); padding: 0 12px; font-size: 14px; border: 1px solid var(--input-border); border-radius: 8px;
        background: var(--input-bg); color: var(--text); }
   #q:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--shadow); }
   #q::placeholder { color: var(--faint); }
@@ -78,13 +83,26 @@
   #bar #clear { background: var(--clear-bg); border-color: var(--clear-border); color: var(--clear-text); }
   #bar #clear:hover:not(:disabled) { background: var(--clear-hover); border-color: var(--clear-border); }
   /* The Dark mode / Light mode button: a small half-filled circle and its name. */
-  #bar #theme { padding: 0 12px; font-size: 14px; line-height: 1; margin-left: 6px; cursor: pointer; }
+  /* The zoom buttons: one joined group  -  fit  100%  +  . */
+  #zoombox { display: inline-flex; margin-left: 3px; vertical-align: middle; }
+  #bar #zoombox button { border-radius: 0; margin: 0 0 0 -1px; padding: 0 11px; min-width: 38px; font-size: 14px; line-height: 1; cursor: pointer; }
+  #bar #zoombox button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; font-size: 18px; }
+  #bar #zoombox button:last-child { border-radius: 0 8px 8px 0; font-size: 17px; }
+  #bar #zoombox #zval { min-width: 58px; }
+  #bar #theme { padding: 0 12px; font-size: 14px; line-height: 1; margin-left: 3px; cursor: pointer; }
   .themeicon { display: inline-block; box-sizing: border-box; width: 13px; height: 13px; margin-right: 7px; vertical-align: -2px;
                border: 2px solid currentColor; border-radius: 50%; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
-  #clear, #snap { padding: 0 12px; font-size: 14px; line-height: 1; margin-left: 6px; cursor: pointer; }
+  /* Line icons on the toolbar buttons, drawn in the button's own text colour. */
+  .bicon { display: inline-block; flex: none; vertical-align: -3px; margin-right: 7px; }
+  .bicon.only { margin-right: 0; }
+  #bar .dd .ddicon { display: inline-flex; line-height: 0; }
+  #bar .dd .ddicon .bicon { margin-right: 0; vertical-align: 0; }
+  #bar #zoombox #zfit .bicon { margin-right: 0; }
+  #bar #zoombox #zval .bicon { margin-right: 5px; }
+  #clear, #snap { padding: 0 12px; font-size: 14px; line-height: 1; margin-left: 3px; cursor: pointer; }
   /* The drop-down menus (Random, Dates, Show/Hide, Ribbon width). Their buttons look like the other toolbar buttons;
      a menu with something switched on has a light blue button. Random is a split button: the button and an arrow. */
-  .dd { position: relative; display: inline-block; vertical-align: middle; margin-left: 6px; }
+  .dd { position: relative; display: inline-block; vertical-align: middle; margin-left: 3px; }
   #bar .dd .ddface, #bar .dd .ddcaretbtn { padding: 0 10px; font-size: 14px; line-height: 1; cursor: pointer; }
   #bar .dd .ddface { display: inline-flex; align-items: center; gap: 8px; }
   #bar .dd .ddface:disabled { cursor: default; }
@@ -178,7 +196,7 @@
   #months { position: sticky; top: 0; z-index: 6; height: 28px; margin-bottom: -28px; box-sizing: border-box;
             background: var(--bg); border-bottom: 1px solid var(--line); }
   .mcol { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; color: var(--text);
-          font: bold 12px "Open Sans", verdana, arial, sans-serif; line-height: 27px; }
+          font: bold 1em "Open Sans", verdana, arial, sans-serif; line-height: 27px; }
   /* The compass: four round arrow buttons in a cross. Each one jumps to an edge of the chart. */
   #compass { position: absolute; right: 32px; bottom: 32px; z-index: 20; display: grid; opacity: .92;
              grid-template-columns: repeat(3, 26px); grid-template-rows: repeat(3, 26px); gap: 3px; }
@@ -195,7 +213,9 @@
   #cs svg { transform: rotate(180deg); }
   /* The chart and the highlight overlay are stacked on top of each other. */
   /* flow-root: the frozen month row's margins stay inside the wrap and cannot move it. */
-  #wrap { position: relative; display: flow-root; background: var(--bg); }
+  #wrap { position: relative; display: flow-root; background: var(--bg); transform-origin: 0 0; }
+  /* The zoom: #wrap is scaled by the page code; this holder takes the scaled size, so the scroll bars are right. */
+  #zoomhost { position: relative; overflow: hidden; }
   /* The overlay draws the pink line and outlines; it ignores the mouse so the chart stays clickable. */
   #ov { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 5; }
   /* The popup (stage company list): a dimmed full-screen backdrop plus a white dialog. */

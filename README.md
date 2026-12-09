@@ -95,7 +95,7 @@ by anyone who knows the client's name, so replace it when the data matters.
 What you choose REPLACES the matching constants for that run only (PASSWORD, PAGE_HEADING,
 HUBSPOT_PORTAL_ID, AUTODETECT_DATE, START, RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME
 and the CSV file). SAVE_PNG and SCALE are no longer in the window: the camera button on the report saves a picture,
-and the Ribbon width menu on the report switches the scale (SCALE only sets which one the page opens with: "log", "fit", "sqrt" or "none"). The moment you press Run is remembered too: it names the run's output folder (see
+and the Ribbon width menu on the report switches the scale (SCALE only sets which one the page opens with: "log", "ln", "cbrt", "sqrt", "none" or "fit"). The moment you press Run is remembered too: it names the run's output folder (see
 WHAT YOU GET). Everything else still comes from the constants block. Press Cancel (or close the
 window) to stop without generating anything. Set SHOW_DIALOG = False to skip the window and
 use the constants as written. If no window can be opened (no tkinter, or a computer with no
@@ -293,7 +293,7 @@ a Custom range (From and To). They are worked out from the date on the computer 
 STAYS when any day of it falls inside the range (Last 14 days on 5 December keeps November and December), the
 columns left are spread evenly across the chart, and the Pre column (companies created before the chart starts)
 stays only while the first month does. A choice with no month of the chart inside it is greyed out. Only the
-columns change: the boxes keep the same numbers, the popups and Copy funnel still cover every month, and the
+columns change: the boxes keep the same numbers, the popups stay the same, Copy funnel has its own period list (see below), and the
 chart is as wide as the width rule needs for the columns left (MIN_COL_PX each), so a short range fills the
 window. The saved picture shows only the months on screen.
 
@@ -307,10 +307,49 @@ Only the drawing changes: the numbers, popups and company lists stay the same, a
 clicked, the line under the chart title stops naming a kind of ribbon that is hidden, and the saved picture shows
 what is on screen.
 
-THE RIBBON WIDTH MENU switches between Log, Fit, Square root and True size without rebuilding the page (the layout
-of all four is built in advance). Fit is the cube root (FIT_POWER = 1/3 in settings.py): it squeezes big and small
-groups more than Square root and less than Log. A smaller FIT_POWER moves it towards Log, 0.5 is the same as Square
-root.
+THE RIBBON WIDTH MENU switches between Log, Natural log, Cube root, Square root, True size and Fit without
+rebuilding the page (every layout is built in advance). Log is log10 of the count and Natural log is ln(1 + count);
+they differ in the base and in the +1, which gives a single company a visible width. Cube root (the old "Fit") is
+count ** (1/3): it squeezes big and small groups more than Square root and less than the logs. Fit uses the natural
+log widths and chooses the largest prebuilt layout whose height fits the chart area you can see (the page re-fits
+when the window is resized). SCALE in settings.py sets which one the page opens with ("log", "ln", "cbrt", "sqrt",
+"none" or "fit"); FIT_BASE_SCALE ("ln") sets the widths Fit uses.
+
+THE COPY FUNNEL BUTTON is a split button like Random. The button copies the funnel text for the period shown on it;
+by default that is only the newest month on the chart ("Current month"). The arrow lists Current month, All months,
+the same presets as the Dates menu (Last 7 days ... Last year, each with its month count, a month counts when any
+part of it overlaps the period) and a Custom range. Choosing one copies at once and keeps the choice on the button.
+It is separate from the Dates menu and follows the Show/Hide company flags.
+
+THE HELP / INFO WINDOW has one collapsible heading per function (all closed when it opens), with Open all and
+Close all buttons. It is plain HTML <details> elements in funnel/web/page.html.
+
+THE ZOOM CONTROL [-][fit][100%][+] sits after the Ribbon width menu. It scales the chart (a CSS transform); fit sets
+the zoom so the whole width is visible, and the percentage button goes back to 100%. The "N more in HubSpot excluded
+from this graph | Created by ..." line shares the title line, right-aligned, to save vertical space.
+
+THE SHOW/HIDE MENU opens with Hide downward movement ticked. Hide Other, Hide Pre-LeadCoverage (by the stage's
+position, so a renamed PRE_BUCKET_NAME still works) and Hide excluded companies (ticked by default) change which
+companies are charted, so the build prepares one finished page per combination of those flags (funnel/variants.py)
+and switching swaps pages, keeping the company, zoom, dates, scale and hides. Only the flags that matter for the data
+are built. The page is therefore much larger (about 20 MB for a 33,000 company export) and the build takes
+longer (about 30 seconds). Show everything also shows the excluded companies.
+
+SHOW ONLY SUCCESSES and SHOW ONLY QUALIFIED LEADS (Show/Hide menu) use exactly the rule of the Random success and Random
+qualified lead buttons (random_kind in funnel/journeys.py, which the page's Random buttons use too; the
+RANDOM_CREATED_BEFORE cut-off applies, so companies created after it are not kept). They are extra variants (key letter
+m: n, s or q), mutually exclusive, and Hide Other is not combined with them (these companies are never in Other).
+Each adds up to four more versions of the page (Pre and Excluded still combine), so the file and the build time grow
+(about 16 versions, 40 MB and 45 seconds for a 33,000 company export).
+
+THE TOOLBAR BUTTONS each carry a small line icon (inline SVG drawn in the button's text colour: the drop-down icons are
+in the ICONS table in funnel.js, the others sit in page.html). The Help button reads "Help" (its tooltip says Help / Info),
+the Ribbon width button reads "Width: ..." and the zoom Fit button is an icon only, to keep the toolbar on one line.
+
+THE HEADING LOGO at the right end of the title line is AGENCY_LOGO_URL linked to AGENCY_SITE_URL (settings.py). The lock page needs a modern browser
+(Chrome, Edge, Firefox or Safari from the last few years).
+
+THE RANDOM BUTTON starts on "Random success" (or plain "Random" if no company qualifies); the arrow changes the kind.
 
 THE DARK MODE BUTTON (last on the toolbar) switches the page and the chart between the light and the dark look and
 then reads "Light mode". The choice is kept in the browser (localStorage, key "funnelTheme"); with no saved choice the
