@@ -445,8 +445,15 @@ def deal_page_data(ctx: Context) -> tuple[dict | None, dict]:
     numbering = {j: n for n, j in enumerate(ctx.deal_idx)}
     row_deals = {i: [numbering[j] for j in js] for i, js in ctx.company_deals.items()}
     now = ctx.cfg.today
-    records = []
-    for j in ctx.deal_idx:
+    cache = ctx.row_cache.setdefault("deal_static", {}) if ctx.row_cache is not None else {}   # deal -> the parts of its record that every version shares
+    if "cols" not in cache:                                   # the export's columns as lists, taken once (a pandas cell lookup is slow)
+        wanted = {"Record ID", "Deal Name", "Amount", "Deal owner", "Number of Sales Activities", "Next Activity Date",
+                  "Next Meeting Start Time", *DEAL_DETAIL_FIELDS}
+        cache["cols"] = {c: d[c].tolist() for c in wanted if c in d.columns}
+    cols = cache["cols"]
+
+    def static_record(j: int) -> tuple[list, list]:
+        """The first part (fields 0 to 10) and the last part (fields 12 to 14) of deal j's record; the middle one is its position row."""
         line = deals.timeline[j]
         entries = []
         seen = set()
@@ -460,8 +467,8 @@ def deal_page_data(ctx: Context) -> tuple[dict | None, dict]:
         kind = kinds.get(cur, "open")
         quiet = 0
         if kind == "open":
-            sales = _clean(d["Number of Sales Activities"].iat[j]) if "Number of Sales Activities" in d.columns else ""
-            nxt = [_clean(d[c].iat[j]) for c in ("Next Activity Date", "Next Meeting Start Time") if c in d.columns]
+            sales = _clean(cols["Number of Sales Activities"][j]) if "Number of Sales Activities" in cols else ""
+            nxt = [_clean(cols[c][j]) for c in ("Next Activity Date", "Next Meeting Start Time") if c in cols]
             future = False
             for text in nxt:
                 t = pd.to_datetime(text, errors="coerce")
@@ -469,14 +476,19 @@ def deal_page_data(ctx: Context) -> tuple[dict | None, dict]:
             quiet = 0 if (sales or future) else 1
         extra = []
         for name in DEAL_DETAIL_FIELDS:
-            if name in d.columns and _clean(d[name].iat[j]):
-                extra += [name, _clean(d[name].iat[j])]
-        records.append([
-            d["Record ID"].iat[j], d["Deal Name"].iat[j].strip(), deals.company_row[j], pipe, cur,
-            day(deals.created[j]), day(done) if done is not None else -1, _clean(d["Amount"].iat[j]) if "Amount" in d else "",
-            _clean(d["Deal owner"].iat[j]) if "Deal owner" in d else "", quiet, entries,
-            [int(v) for v in ctx.deal_pos[j]], extra, deals.how[j], kind,
-        ])
+            if name in cols and _clean(cols[name][j]):
+                extra += [name, _clean(cols[name][j])]
+        head = [cols["Record ID"][j], cols["Deal Name"][j].strip(), deals.company_row[j], pipe, cur,
+                day(deals.created[j]), day(done) if done is not None else -1, _clean(cols["Amount"][j]) if "Amount" in cols else "",
+                _clean(cols["Deal owner"][j]) if "Deal owner" in cols else "", quiet, entries]
+        return head, [extra, deals.how[j], kind]
+
+    records = []
+    for j in ctx.deal_idx:
+        if j not in cache:
+            cache[j] = static_record(j)
+        head, tail = cache[j]
+        records.append([*head, [int(v) for v in ctx.deal_pos[j]], *tail])
     colors = deal_stage_colors(deals)
     # for the Copy funnel button: per month and deal stage, how many companies / deals have ever been in the stage
     from bisect import bisect_left

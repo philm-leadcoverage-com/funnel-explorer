@@ -1,6 +1,7 @@
 // All page behaviour lives inside this one function. The page calls it with the data written by
 // Python (company rows, month names, stage names, box numbers ...) as soon as this file has loaded.
-// So no variable leaks into the global scope, and the data is never left in a global variable.
+// So no variable leaks into the global scope, and the data is never left in a global variable (the one exception: the password
+// screen keeps the company columns every version shares as TEXT in window.__funnelRows, so the next version can open).
 window.__fs = function (DATA) {
   // Safety check: this page script needs the matching Python files (sankey.py, settings.py, search_index.py).
   // If an older Python file wrote the data, say so plainly instead of drawing a broken chart.
@@ -16,6 +17,23 @@ window.__fs = function (DATA) {
   var _n = "__NOTICE_FULL__";
   // rows: one array per company (the column order is documented in the Python code).
   // STAGE: the six stage names. MONTHS: the month names, one per chart column.
+  // The company rows are put together from the columns every version shares (kept as text in the password screen, so this
+  // page gets its own copy to change, for example when the data is anonymized) and the columns this version brings.
+  if (DATA.rowCols && !DATA.rows) {            // (an IIFE below, so its variables stay out of this function)
+    DATA.rows = (function (rc) {
+      var common = JSON.parse(window.__funnelRows), n = common.cols[0].length, built = new Array(n), i, k;
+      Object.keys(common.shared).forEach(function (key) { DATA[key] = common.shared[key]; });   // the page data every version has in common
+      for (i = 0; i < n; i++) built[i] = new Array(rc.s.length + rc.d.length);
+      [[common.s, common.cols], [rc.d, rc.dyn]].forEach(function (part) {
+        for (k = 0; k < part[0].length; k++) {
+          var field = part[0][k], col = part[1][k];
+          for (i = 0; i < n; i++) built[i][field] = col[i];
+        }
+      });
+      return built;
+    })(DATA.rowCols);
+    delete DATA.rowCols;
+  }
   var rows = DATA.rows, STAGE = DATA.stages, MONTHS = DATA.months;
   // The deal pipeline (null without a deals export), the vertical rank of every level, and the names of the popup's extra "Now" boxes.
   var DEALS = DATA.deal || null, RK = DATA.rank || null, NOWNAME = DATA.nowNames || {};
