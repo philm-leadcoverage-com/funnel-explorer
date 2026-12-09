@@ -25,7 +25,7 @@ PASSWORD = "password"
 
 # --- Page text ---------------------------------------------------------------
 # PAGE_HEADING: the big H1 title at the top of the page and the browser tab title.
-PAGE_HEADING = "Funnel Tracking"
+PAGE_HEADING = "Revenue Engine"
 # CREATED_BY_NAME / CREATED_BY_EMAIL: the credit line "Created by <name> on <date and time>".
 # The name becomes a mailto: link to the e-mail address.
 CREATED_BY_NAME = "Phil Mann at LeadCoverage"
@@ -55,7 +55,7 @@ DETAIL_LINES = [
     # Who owns the company, what it does and what kind of company it is.
     ["Company owner", "Industry", "Type"],
     # How many contacts and deals are associated with the company.
-    ["Number of Associated Contacts", "Number of Associated Deals"],
+    ["Number of Associated Contacts", "Number of Associated Deals", "Temporary company"],
     # ALL THE FIRSTS: the first conversion, deal, sales activity and touch, and the first time seen / first session.
     ["First Conversion", "First Conversion Date", "First Deal Created Date",
      "First Sales Activity Date", "First Touch Converting Campaign",
@@ -199,6 +199,8 @@ BACKFILL_STAMP = "AUTO"
 # False: no window; the script uses the constants exactly as written above (handy for
 #        scheduled or unattended runs).
 SHOW_DIALOG = True
+# Show the progress window (two bars and a small terminal) while the page is built? Only used when the setup window is shown.
+SHOW_PROGRESS = True
  ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ##
 # ----------------------- END OF USER DEFINED CONSTANTS -----------------------
 
@@ -212,15 +214,43 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The CSV to read when none is chosen: all-companies.csv in the script folder. The run replaces it with
 # the file given on the command line (python lcs-graph.py "D:\exports\acme.csv") or picked in the setup window.
-CSV = os.path.join(HERE, "all-companies.csv")
+# INPUT_FOLDER: where the file chooser in the setup window starts, and where the default export is looked for. Put the
+# HubSpot exports here. It is created when missing.
+INPUT_FOLDER = os.path.join(HERE, "input")
+CSV = os.path.join(INPUT_FOLDER, "all-companies.csv")
+# The HubSpot DEALS export (optional). Blank = no deal flow at all: the page is then exactly the lifecycle chart. The run
+# replaces it with the file given on the command line (--deals) or picked in the setup window.
+DEALS_CSV = ""
+# Companies are matched to deals with the deals' own "Company name" / e-mail domain / dates when the deals export has no
+# company association column. A deal that cannot be matched becomes a TEMPORARY company named after the deal. Set False to
+# leave such deals out of the chart instead.
+TEMP_COMPANIES_FOR_DEALS = True
+# The open chart draws a company whose deal closed won in its Closed Won stage that month and in Customer from the next month on,
+# so the ribbons run on from the deal flow into Customer even when HubSpot has not moved the company's lifecycle stage yet.
+# Set False to show only what HubSpot's lifecycle stage says (then such a company stays in Closed Won).
+WON_DEAL_COUNTS_AS_CUSTOMER = True
+# Pixels between Customer and the deal flow (the closed strip, or the header and bar of the open deal flow). Both states use
+# the same space so the chart does not jump.
+OPEN_STRIP_PX = 96
+# Pipelines listed here (exact HubSpot names, lowest first) are drawn in this order, below the other pipelines. Pipelines not
+# listed are ordered by the stage they usually sit at: pre-sales pipelines at the bottom, then the rest by size, with
+# post-sales / customer success pipelines at the top.
+DEAL_PIPELINE_ORDER: list[str] = []
+# Stage order inside a pipeline cannot be exported from HubSpot, so it is worked out from the deals' own stage dates (which
+# stage is usually entered before which), with closed lost at the bottom and closed won at the top. To force an order for a
+# pipeline write {"Pipeline name": ["stage 1", "stage 2", ...]} (lowest first, closed stages are added by themselves).
+DEAL_STAGE_ORDER: dict[str, list[str]] = {}
 
 # OUTPUT_ROOT: the folder in which the output of every run is stored. Each run gets its OWN new folder,
-#     <OUTPUT_ROOT>/<client-name>/<yyyy-mm-dd-hh-mm-ss>/
+#     <OUTPUT_ROOT>/<client-name>/<yyyy-mm-dd-hh-mm-ss>/   (OUTPUT_ROOT is the "output" folder next to the script)
 # holding index.html and the assets folder (and the PNG when SAVE_PNG is on), so an older run is never
 # overwritten. The client name is found from HUBSPOT_PORTAL_ID in the HUBSPOT_ACCOUNTS list (so it is the name
 # picked in the setup window's drop-down), written in lower case with every run of spaces and special
 # characters turned into one hyphen. See client_folder_name() and make_output_folder().
-OUTPUT_ROOT = HERE
+OUTPUT_ROOT = os.path.join(HERE, "output")
+# ERRORS_ROOT: a run that had any warning or error also writes errors/<client-name>/<same name as its output folder>.log with
+# every one of them. A clean run writes nothing there.
+ERRORS_ROOT = os.path.join(HERE, "errors")
 # --- Access ------------------------------------------------------------------
 # Visitors must type the PASSWORD to see anything. The whole page (chart and company
 # data) is encrypted with it, so it cannot be read from the page source. Use a long one.
@@ -275,7 +305,7 @@ RANDOM_CREATED_BEFORE = "2026-09-01"
 
 # MIN_COL_PX: every month gets at least this many pixels of width. If the months do not
 # fit on a normal screen the chart becomes wider than the window and scrolls sideways.
-MIN_COL_PX = 150          # each month gets at least this many pixels, so labels never touch; wide charts scroll sideways
+MIN_COL_PX = 190          # each month gets at least this many pixels, so labels never touch; wide charts scroll sideways
 
 # Every stage gets its own horizontal band so a box never sits at the same height as a
 # different stage in another month. The tallest box of a stage sets the height of its band,
@@ -291,7 +321,7 @@ BOX_WIDTH_PX = 32         # width in pixels of each stage box
 
 
 # The page heading the window starts with. Choosing a client puts the client's name in front of it.
-DEFAULT_HEADING = "Funnel Tracking"
+DEFAULT_HEADING = "Revenue Engine"
 
 
 # =============================================================================
@@ -317,7 +347,10 @@ class RunSettings:
     random_before: str = RANDOM_CREATED_BEFORE    # "Random success" picks companies created before this (YYYY-MM-DD)
     pre_name: str = PRE_BUCKET_NAME               # label of the box for companies created before the start
     csv: str = CSV                                # the HubSpot export to read
+    deals_csv: str = DEALS_CSV                    # the HubSpot deals export (blank = no deal flow)
     show_dialog: bool = SHOW_DIALOG               # open the setup window first?
+    show_progress: bool = SHOW_PROGRESS           # show the progress window while building?
+    password_copied: bool = False                 # the setup window copied the password to the clipboard
     open_browser: bool = True                     # open the finished page in the browser?
     # The moment that names the run's output folder (the setup window replaces it with the Run click time).
     run_time: datetime = field(default_factory=datetime.now)
