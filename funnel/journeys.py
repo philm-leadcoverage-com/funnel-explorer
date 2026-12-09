@@ -146,14 +146,32 @@ def step2_filter_companies(ctx: Context) -> None:
                 skip_reason[i] = "Hidden by Show/Hide: in Other now"
         keep = [i for i in keep if cur_list[i] != other]
         pre_keep = [i for i in pre_keep if cur_list[i] != other]
+    if ctx.deals is not None and not variant.get("orphans"):  # "Deals without connected companies" is off: leave out the temporary companies
+        temp = _temporary_rows(ctx)
+        if temp:
+            for i in keep + pre_keep:
+                if i in temp:
+                    skip_reason[i] = "Hidden by Show/Hide: a deal without a connected company"
+            keep = [i for i in keep if i not in temp]
+            pre_keep = [i for i in pre_keep if i not in temp]
     only = variant.get("only")
-    if only:                                                  # Show only successes / qualified leads (same rule as Random)
-        why = "Hidden by Show/Hide: not a success" if only == "success" else "Hidden by Show/Hide: not a qualified lead"
+    if only in ("deals", "won"):                              # Show only companies with deals / with closed-won deals
+        has = _companies_with_deals(ctx, won_only=(only == "won"))
+        why = ("Hidden by Show/Hide: no closed-won deal" if only == "won" else "Hidden by Show/Hide: no deal")
         for i in keep + pre_keep:
-            if random_kind(ctx, i) != only:
+            if i not in has:
                 skip_reason[i] = why
-        keep = [i for i in keep if random_kind(ctx, i) == only]
-        pre_keep = [i for i in pre_keep if random_kind(ctx, i) == only]
+        keep = [i for i in keep if i in has]
+        pre_keep = [i for i in pre_keep if i in has]
+    elif only:                                                # Show only successes / qualified leads (same rule as Random)
+        wanted = {"success", "qualified"} if only == "both" else {only}
+        why = {"success": "Hidden by Show/Hide: not a success", "qualified": "Hidden by Show/Hide: not a qualified lead",
+               "both": "Hidden by Show/Hide: not a success or a qualified lead"}[only]
+        for i in keep + pre_keep:
+            if random_kind(ctx, i) not in wanted:
+                skip_reason[i] = why
+        keep = [i for i in keep if random_kind(ctx, i) in wanted]
+        pre_keep = [i for i in pre_keep if random_kind(ctx, i) in wanted]
     all_idx = keep + pre_keep
     n_shown_excluded = sum(1 for i in all_idx if i in excluded_set)     # excluded companies that are in this chart
     n_pre = len(pre_keep)                                     # how many companies are in the Pre bucket
@@ -166,6 +184,27 @@ def step2_filter_companies(ctx: Context) -> None:
         n_excluded_shown=max(n_shown_excluded, 0),
         n_pre=n_pre, pre_keep=pre_keep, skip_reason=skip_reason,
     )
+
+
+def _temporary_rows(ctx: Context) -> set:
+    """CSV rows of the temporary companies (made from deals that match no company, see ``add_temp_companies``)."""
+    df = ctx.df
+    if "Temporary company" not in df.columns:
+        return set()
+    col = df["Temporary company"]
+    return {int(i) for i, v in enumerate(col.tolist()) if isinstance(v, str) and v.strip()}
+
+
+def _companies_with_deals(ctx: Context, won_only: bool = False) -> set:
+    """CSV rows of the companies that have at least one deal (or at least one closed-won deal)."""
+    deals = ctx.deals
+    if deals is None:
+        return set()
+    out = set()
+    for j, i in enumerate(deals.company_row):
+        if i is not None and i >= 0 and (not won_only or deals.won[j]):
+            out.add(int(i))
+    return out
 
 
 def step3_build_stage_paths(ctx: Context) -> None:
