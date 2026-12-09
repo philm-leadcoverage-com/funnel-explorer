@@ -153,6 +153,10 @@ window.__fs = function (DATA) {
       credit.textContent = "Created by an external agency" + (when ? " on " + when : "");
       credit.setAttribute("data-picture", credit.textContent);
     }
+    // the page heading and the browser tab title carry the client's name ("Unilog Revenue Engine"): a plain title instead
+    var h1 = document.querySelector("#head h1");
+    if (h1) h1.textContent = "Revenue Engine";
+    document.title = "Revenue Engine";
     var hl = document.getElementById("hlogo");
     if (hl) { hl.hidden = true; hl.removeAttribute("href"); var hli = hl.querySelector("img"); if (hli) { hli.alt = ""; hli.removeAttribute("src"); } }
     var ex = document.getElementById("excluded");
@@ -2163,7 +2167,9 @@ window.__fs = function (DATA) {
     zoomHost.style.height = Math.round(wrap.offsetHeight * zoom) + "px";
     monthRow.style.width = zoomHost.offsetWidth + "px";
     monthRow.style.fontSize = Math.max(9, Math.min(18, 12 * zoom)) + "px";
-    document.getElementById("zvaltxt").textContent = Math.round(zoom * 100) + "%";
+    var zt = document.getElementById("zvaltxt");
+    if (!zt && zoomBtn.val) { zt = document.createElement("span"); zt.id = "zvaltxt"; zoomBtn.val.appendChild(zt); }     // never let a missing label stop the redraw
+    if (zt) zt.textContent = Math.round(zoom * 100) + "%";
     zoomBtn.out.disabled = zoom <= ZOOMS[0] + 1e-9;
     zoomBtn.inn.disabled = zoom >= ZOOMS[ZOOMS.length - 1] - 1e-9;
     zoomBtn.val.title = zoom === 1 ? "The chart is at 100%" : "Back to 100%";
