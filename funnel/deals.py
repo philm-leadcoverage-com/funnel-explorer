@@ -28,7 +28,8 @@ FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "hotmail.com", "outlook
              "yandex.com", "mail.com", "walla.co.il", "yahoo.co.uk", "hotmail.co.uk", "outlook.co.il"}
 GENERIC_DEAL_NAMES = {"", "new deal", "- new deal", "pre-sales deal from form submission"}
 STAGE_ENTERED = re.compile(r'^Date entered "(.+)"$')
-ASSOCIATION_ID_COLUMNS = ("associated company ids", "primary associated company id", "associated company id")
+PRIMARY_ID_COLUMNS = ("associated company ids (primary)", "primary associated company id")      # the deal's primary company: tried first
+ASSOCIATION_ID_COLUMNS = ("associated company ids", "associated company id")
 ASSOCIATION_NAME_COLUMNS = ("associated company", "associated company name", "primary associated company")
 
 
@@ -261,15 +262,22 @@ def _match_companies(deals: Deals, companies: pd.DataFrame) -> None:
 
     cols = {c.lower(): c for c in d.columns}
     id_col = next((cols[c] for c in ASSOCIATION_ID_COLUMNS if c in cols), None)
+    primary_col = next((cols[c] for c in PRIMARY_ID_COLUMNS if c in cols), None)
+    exact_only = bool(id_col or primary_col)         # the export carries HubSpot's own links: a deal with none is not guessed at
     name_col = next((cols[c] for c in ASSOCIATION_NAME_COLUMNS if c in cols), None)
     for i in range(n):
         row = -1
         how = ""
-        if id_col:
-            for token in re.split(r"[;,\s]+", str(d[id_col].iat[i])):
-                if token.strip() in by_id:
-                    row, how = by_id[token.strip()], "association"
-                    break
+        for col, label in ((primary_col, "association (primary)"), (id_col, "association")):
+            if col and row < 0:
+                for token in re.split(r"[;,\s]+", str(d[col].iat[i])):
+                    if token.strip() in by_id:
+                        row, how = by_id[token.strip()], label
+                        break
+        if exact_only:
+            deals.company_row[i] = row
+            deals.how[i] = how
+            continue
         if row < 0 and name_col:
             r = pick(by_name.get(norm(d[name_col].iat[i]), []))
             if r >= 0:
