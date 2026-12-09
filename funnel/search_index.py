@@ -11,16 +11,19 @@ import numpy as np
 import pandas as pd
 
 from .context import Context
-from .journeys import is_success_journey
+from .dealflow import NOW_DEAL_LEVELS, NOW_DEAL_NAMES, deal_page_data, now_levels
+from .journeys import deal_pipeline_level_now, random_kind
+from .sankey import WIDE_CHART_PX
 from .settings import (
     AGENCY_LOGO_URL,
     AGENCY_SITE_URL,
-    COUNT_BACKFILL_AS_MOVE,
     DETAIL_LINES,
     HIGHLIGHT_COLOR,
     HUBSPOT_APP_URL,
     LOGO_URL_COLUMN,
+    MIN_COL_PX,
     PICTURE_SCALE,
+    pattern_columns,
 )
 
 # "0", "0.0", "0.00", "-0" ... : a number that is zero
@@ -102,37 +105,16 @@ def load_agency_logo(url: str) -> str:
 
 
 
-def step7_build_search_index_and_page_data(ctx: Context) -> None:
-    """STEP 7: SEARCH INDEX, INTERACTIVE PAGE, PASSWORD.
+def _static_part(ctx: Context) -> dict:
+    """Everything the page needs that does NOT depend on the Show/Hide choices: the company columns (name, domain, Record
+    ID, created, stage, details, logo ...), the detail labels and the shared text list. It is built once for the whole run
+    (the first version of the chart) and reused by every other version, which only adds its own columns.
 
-    Goal of this step: (a) build one compact data row per company for the page's search box,
-    popups and buttons, (b) put chart + data + JavaScript into one HTML page, (c) encrypt the
-    page with the password and (d) write index.html.
-
-    Args:
-        ctx: The shared Context (see context.py). The step reads what earlier steps stored in it and
-            adds its own results.
+    Returns:
+        ``{"cols": {field number: one value per company}, "shared": {page data keys that are the same in every version}}``
     """
-    # --- values produced by earlier steps ---
-    cfg = ctx.cfg
-    (
-        BACKFILL, BUCKET_KEYS, NONE, OFF, OTHER_LEVEL, STAGE_COL, all_idx, col_labels, colors, copy_names,
-        created_list, cur_list, df, ever_first, fig, labels, n_real_links, n_real_nodes, node_id, paths,
-        pre_keep, skip_reason, snap, src, stage_text_norm, use_dummy, entry_days, month_end_days,
-        month_start_days, via, xs_col,
-    ) = (
-        ctx.BACKFILL, ctx.BUCKET_KEYS, ctx.NONE, ctx.OFF, ctx.OTHER_LEVEL, ctx.STAGE_COL, ctx.all_idx,
-        ctx.col_labels, ctx.colors, ctx.copy_names, ctx.created_list, ctx.cur_list, ctx.df, ctx.ever_first,
-        ctx.fig, ctx.labels,
-        ctx.n_real_links, ctx.n_real_nodes, ctx.node_id, ctx.paths, ctx.pre_keep, ctx.skip_reason,
-        ctx.snap, ctx.src, ctx.stage_text_norm, ctx.use_dummy, ctx.entry_days, ctx.month_end_days,
-        ctx.month_start_days, ctx.via, ctx.xs_col,
-    )
-
-    print("[7/7] Building the search box and saving the page ...")
-    # keep_row maps a CSV row number to its row in the charted table (snap / paths).
-    keep_row = {i: r for r, i in enumerate(all_idx)}
-    pre_set = set(pre_keep)                                   # CSV rows that belong to the Pre bucket
+    BACKFILL, STAGE_COL = ctx.BACKFILL, ctx.STAGE_COL
+    created_list, cur_list, df, stage_text_norm = ctx.created_list, ctx.cur_list, ctx.df, ctx.stage_text_norm
     # Plain Python lists of the columns shown in the page (fast to index; missing values -> "").
     domains_all = df["Company Domain Name"].fillna("").astype(str).tolist()
     # A company with no name (empty, only spaces, missing, or the text "null" / "nan" / "none")
@@ -171,6 +153,13 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
             detail_columns.append(_col)
         if _group:
             detail_groups.append(_group)
+    _found = []                                           # roll-up and marketing fields found by pattern (settings.DETAIL_PATTERNS)
+    for _col in pattern_columns(df.columns, detail_labels):
+        _found.append(len(detail_labels))
+        detail_labels.append(str(_col).strip())
+        detail_columns.append(_col)
+    if _found:
+        detail_groups.append(_found)
 
 
     detail_values = [clean_detail_column(df[_c]) for _c in detail_columns]   # one list of display text per field
@@ -228,7 +217,7 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
 
     # Tell the user what was found: how many of the wanted detail columns exist, and which do not.
     _n_wanted = sum(len(_l) for _l in DETAIL_LINES)
-    print(f"      Details: {len(detail_labels)} of {_n_wanted} wanted columns are in the export")
+    print(f"      Details: {len(detail_labels)} columns are in the export ({_n_wanted} named in settings, plus {len(_found)} roll-up/marketing found by pattern)")
     if detail_missing:
         print(f"      Not in this export (skipped): {', '.join(detail_missing)}")
     if LOGO_URL_COLUMN.strip():                           # logos were asked for
@@ -243,19 +232,77 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
         cur_stage_dates = pd.to_datetime(df["Date entered current stage"], errors="coerce").tolist()
     else:
         # fall back to the date column of each company's own current stage
+        parsed_by_col = {}                                    # each stage column is parsed once
         cur_stage_dates = []
         for _i in range(len(df)):
             _col = STAGE_COL.get(stage_text_list[_i])
-            cur_stage_dates.append(pd.to_datetime(df[_col].iat[_i], errors="coerce") if _col else pd.NaT)
+            if _col and _col not in parsed_by_col:
+                parsed_by_col[_col] = pd.to_datetime(df[_col], errors="coerce").tolist()
+            cur_stage_dates.append(parsed_by_col[_col][_i] if _col else pd.NaT)
 
-    # Constants for the "Random success" rule (see is_success_journey).
+    # The columns that are the same in every version, in the row layout documented in step 7.
+    stage_since, since_is_backfill = [], []
+    for csd in cur_stage_dates:                               # when each company entered its current stage
+        stage_since.append("" if pd.isna(csd) else f"{csd:%Y-%m-%d}")
+        # flag a "date" that is really the HubSpot backfill stamp, so the page can say so
+        since_is_backfill.append(1 if (BACKFILL is not None and not pd.isna(csd) and csd == BACKFILL) else 0)
+    logo_tokens = [logo_token(u) for u in logo_all] if logo_all else [""] * len(df)
+    cols = {0: names_all, 1: domains_all, 2: ids_all, 3: [f"{pd.Timestamp(c):%Y-%m-%d}" for c in created_list], 5: stage_all,
+            8: stage_since, 9: since_is_backfill, 12: [details_for_row(i) for i in range(len(df))], 13: logo_tokens,
+            20: [int(c) for c in cur_list]}
+    agency_logo = load_agency_logo(AGENCY_LOGO_URL)
+    # page data that is the same in every version (extra details: labels, which fields form a group - the groups only set the
+    # order - and the shared text list; the logo address starts; the agency logo)
+    shared = {"detailLabels": detail_labels, "detailGroups": detail_groups, "strs": detail_strings, "logoPrefixes": logo_prefixes,
+              "agencyLogo": agency_logo, "agencyLogoEmbedded": agency_logo.startswith("data:")}
+    return {"cols": cols, "shared": shared}
+
+
+
+def step7_build_search_index_and_page_data(ctx: Context) -> None:
+    """STEP 7: SEARCH INDEX, INTERACTIVE PAGE, PASSWORD.
+
+    Goal of this step: (a) build one compact data row per company for the page's search box,
+    popups and buttons, (b) put chart + data + JavaScript into one HTML page, (c) encrypt the
+    page with the password and (d) write index.html.
+
+    Args:
+        ctx: The shared Context (see context.py). The step reads what earlier steps stored in it and
+            adds its own results.
+    """
+    # --- values produced by earlier steps ---
+    cfg = ctx.cfg
+    (
+        BUCKET_KEYS, NONE, OFF, OTHER_LEVEL, all_idx, col_labels, colors, copy_names,
+        cur_list, df, ever_first, fig, labels, n_real_links, n_real_nodes, node_id,
+        pre_keep, skip_reason, snap, src, use_dummy, entry_days, month_end_days,
+        month_start_days, via, xs_col,
+    ) = (
+        ctx.BUCKET_KEYS, ctx.NONE, ctx.OFF, ctx.OTHER_LEVEL, ctx.all_idx,
+        ctx.col_labels, ctx.colors, ctx.copy_names, ctx.cur_list, ctx.df, ctx.ever_first,
+        ctx.fig, ctx.labels,
+        ctx.n_real_links, ctx.n_real_nodes, ctx.node_id, ctx.pre_keep, ctx.skip_reason,
+        ctx.snap, ctx.src, ctx.use_dummy, ctx.entry_days, ctx.month_end_days,
+        ctx.month_start_days, ctx.via, ctx.xs_col,
+    )
+
+    print("[7/7] Building the search box and saving the page ...")
+    pre_set = set(pre_keep)                                   # CSV rows that belong to the Pre bucket
+    # the part that is the same for every version of the chart is built once and kept for the next ones
+    static = ctx.row_cache.get("static") if ctx.row_cache is not None else None
+    if static is None:
+        static = _static_part(ctx)
+        if ctx.row_cache is not None:
+            ctx.row_cache["static"] = static
+
+    # Constants for the "Random success" and "Random qualified lead" rules (see journeys.py).
     MQL_LEVEL = BUCKET_KEYS.index("MQL")                      # level of the MQL bucket (3)
     SQL_LEVEL = BUCKET_KEYS.index("SQL")                      # level of the SQL bucket (4)
+    LEAD_LEVEL = BUCKET_KEYS.index("LEAD")                    # level of the Lead bucket (2)
+    SUB_LEVEL = BUCKET_KEYS.index("SUBSCRIBER")               # level of the Subscriber bucket (1)
     OPP_LEVEL = BUCKET_KEYS.index("OPP")                      # level of the Opp bucket (5); Opp and above = "now a success"
-    success_cutoff = pd.Timestamp(cfg.random_before)   # "Random success" only picks companies created before this date
-    # A stage date at the HubSpot backfill minute is not a real move, unless COUNT_BACKFILL_AS_MOVE says so.
-    success_backfill = None if COUNT_BACKFILL_AS_MOVE else BACKFILL
-    n_success = 0                                             # how many companies match (printed below)
+    n_success = 0                                             # how many companies match "Random success" (printed below)
+    n_qualified = 0                                           # how many match "Random qualified lead" (printed below)
 
     # One row per company in the CSV (charted or not, so every company can be searched).
     # Row layout (the JavaScript below reads these by position):
@@ -272,41 +319,54 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
     #      Now Opp, Now Cust ... Now Other)
     #   16 the stages the company only passed THROUGH inside a month, as [month column, stage, ...] in order;
     #      empty for most companies and for companies that are not on the chart (see via in step 5)
+    #   17 1 if "Random qualified lead" (in MQL or SQL now, and was a Subscriber or Lead before)
+    #   18 the numbers of the company's deals (see deal_page_data)
+    #   19 the deal stage level the company is in now (not Closed Lost), or -1 (the Export menu's Detailed Success)
+    #   20 the lifecycle level (0..6) the company is in now, whatever its deals
     # snap_strings[r]: one character per month for charted company r ("-" = did not exist yet, otherwise the level
     # 0..6), made for all companies at once from a small lookup table.
-    snap_strings = ["".join(row) for row in np.array(["-"] + [str(n) for n in range(len(labels))])[snap - NONE].tolist()]
-    rows = []
-    for i in range(len(df)):                                  # one row per company, in CSV order
-        created = pd.Timestamp(created_list[i])
-        _csd = cur_stage_dates[i]                             # when it entered its current stage
-        stage_since = "" if pd.isna(_csd) else f"{_csd:%Y-%m-%d}"
-        # Flag a "date" that is really the HubSpot backfill stamp, so the page can say so.
-        since_is_backfill = 1 if (BACKFILL is not None and not pd.isna(_csd) and _csd == BACKFILL) else 0
-        is_success = 0                                        # becomes 1 below when it qualifies for "Random success"
-        if i in keep_row:
-            snap_str = snap_strings[keep_row[i]]
-            status = ""
-            # All the conditions: created early enough, NOW Opp or Customer, and a journey that STARTED below MQL and
-            # PASSED THROUGH MQL and SQL one step at a time (see is_success_journey).
-            _times, _levels = paths[keep_row[i]][1], paths[keep_row[i]][2]
-            if (created < success_cutoff and cur_list[i] >= OPP_LEVEL
-                    and is_success_journey(_times, _levels, MQL_LEVEL, SQL_LEVEL, success_backfill, OTHER_LEVEL)):
-                is_success = 1
-                n_success += 1
-        else:
-            snap_str = ""                                     # not charted: no month-end path
-            status = skip_reason.get(i, "Not in the chart")   # the reason shown in the page
-        # Append the row in exactly the field order documented above (the page reads the fields by position).
-        rows.append([names_all[i], domains_all[i], ids_all[i], f"{created:%Y-%m-%d}",
-                     snap_str, stage_all[i], status, 1 if i in pre_set else 0,
-                     stage_since, since_is_backfill, is_success,
-                     ever_first[keep_row[i]] if i in keep_row else [],
-                     details_for_row(i), logo_token(logo_all[i]) if logo_all else "",
-                     entry_days[keep_row[i]] if i in keep_row else [], cur_list[i],
-                     via[keep_row[i]] if i in keep_row else []])
+    # One character per month: "-" = not created yet, otherwise chr(48 + level id) ("0".."6" for the lifecycle stages, then
+    # ":" and up for the deal stages of the open chart); the page turns it back with charCodeAt(0) - 48.
+    snap_strings = ["".join(row) for row in np.array(["-"] + [chr(48 + n) for n in range(len(labels))])[snap - NONE].tolist()]
+    deal_data, row_deals = deal_page_data(ctx)                # the deal pipeline (None without a deals export)
+    now_level = now_levels(ctx)                               # the "Now ..." group of every company (see dealflow.now_levels)
+    # The columns that differ between the versions of the chart (the rest is in static["cols"], shared by all versions).
+    # Each is a list with one value per company, in CSV order: month-end path, why not charted, Pre flag, success, ever-first,
+    # entry days, now level, via, qualified, deals, deal level now (fields 4 6 7 10 11 14 15 16 17 18 19 of the row layout).
+    n_rows = len(df)
+    snaps = [""] * n_rows                                     # not charted: no month-end path ...
+    status_col = [skip_reason.get(i, "Not in the chart") for i in range(n_rows)]   # ... and the reason shown in the page
+    pre_col, success_col, qual_col = [0] * n_rows, [0] * n_rows, [0] * n_rows
+    ever_col, entry_col, via_col = [[] for _ in range(n_rows)], [[] for _ in range(n_rows)], [[] for _ in range(n_rows)]
+    for r, i in enumerate(all_idx):                           # only the charted companies have more to say
+        snaps[i] = snap_strings[r]
+        status_col[i] = ""
+        ever_col[i], entry_col[i], via_col[i] = ever_first[r], entry_days[r], via[r]
+        # Random success: created early enough, NOW Opp or Customer, started below MQL and passed through MQL or
+        # SQL (see is_success_company). Random qualified lead: created early enough, NOW MQL or SQL, and a
+        # Subscriber or Lead before (see is_qualified_lead_company). Both read the company's own stage dates.
+        _kind = random_kind(ctx, i)
+        if _kind == "success":
+            success_col[i] = 1
+            n_success += 1
+        elif _kind == "qualified":
+            qual_col[i] = 1
+            n_qualified += 1
+    for i in pre_set:
+        pre_col[i] = 1
+    now_col = [now_level.get(i, c) for i, c in enumerate(cur_list)]
+    deals_col = [row_deals.get(i, []) for i in range(n_rows)]
+    deal_pipeline_level_now(ctx, -1)                          # (fills ctx.pipe_now the first time)
+    pipe_now = ctx.pipe_now or {}
+    deal_now_col = [pipe_now.get(i, -1) for i in range(n_rows)]
+    dynamic_fields = [4, 6, 7, 10, 11, 14, 15, 16, 17, 18, 19]
+    dynamic_cols = [snaps, status_col, pre_col, success_col, ever_col, entry_col, now_col, via_col, qual_col, deals_col, deal_now_col]
     print(f"      {n_success:,} companies match the Random success button "
-          f"(created before {cfg.random_before}, now {labels[OPP_LEVEL]} or {labels[OPP_LEVEL + 1]}, started below "
-          f"{labels[MQL_LEVEL]}, and went {labels[MQL_LEVEL]} then {labels[SQL_LEVEL]} without skipping a step)")
+          f"(created before {cfg.random_before}, now {labels[OPP_LEVEL]}, {labels[OPP_LEVEL + 1]} or in a deal pipeline, started below "
+          f"{labels[MQL_LEVEL]}, and passed through {labels[MQL_LEVEL]} or {labels[SQL_LEVEL]})")
+    print(f"      {n_qualified:,} companies match the Random qualified lead button "
+          f"(created before {cfg.random_before}, now {labels[MQL_LEVEL]} or {labels[SQL_LEVEL]}, "
+          f"previously {labels[SUB_LEVEL]} or {labels[LEAD_LEVEL]})")
 
     # Base address of a company record in HubSpot (the Record ID is appended in the page).
     # Empty string = names are not turned into links.
@@ -314,7 +374,6 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
                 if cfg.portal_id.strip() else "")
 
 
-    agency_logo_src = load_agency_logo(AGENCY_LOGO_URL)
 
     # Everything the page's JavaScript needs, packed into one dictionary (sent as JSON).
     page_data = {
@@ -325,38 +384,65 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
         "stages": labels,                                              # stage names for the path text and popups
         "copyNames": copy_names,                                       # names the Copy funnel button writes ("" = not copied)
         # the order of the popup's "Show only" check boxes (levels), and the level of the Other box (unticked at first)
-        "nowOrder": [BUCKET_KEYS.index(key) for key in ("OPP", "CUSTOMER", "SQL", "MQL", "LEAD", "SUBSCRIBER", "OTHER")],
+        "nowOrder": ([BUCKET_KEYS.index("CUSTOMER")] + NOW_DEAL_LEVELS + [BUCKET_KEYS.index("OPP")]
+                     + [BUCKET_KEYS.index(key) for key in ("SQL", "MQL", "LEAD", "SUBSCRIBER", "OTHER")]
+                     ) if ctx.deals is not None else
+                    [BUCKET_KEYS.index(key) for key in ("OPP", "CUSTOMER", "SQL", "MQL", "LEAD", "SUBSCRIBER", "OTHER")],
+        "nowNames": NOW_DEAL_NAMES if ctx.deals is not None else {},
         "otherLevel": OTHER_LEVEL,
+        # the "Hide skipped stages" option hides ribbons from the first stage or Lead straight to Opp or Customer
+        "skipFrom": [BUCKET_KEYS.index("SUBSCRIBER"), BUCKET_KEYS.index("LEAD")],
+        "skipTo": [BUCKET_KEYS.index("OPP"), BUCKET_KEYS.index("CUSTOMER")]
+                  + ([s["id"] for s in ctx.deals.stages] if ctx.deals_open else [])
+                  + ([ctx.flow_level] if ctx.flow_level is not None else [])
+                  + (list(ctx.pipe_levels) if ctx.pipe_levels else []),
+        # the chart's width rule, so the date range drop-down can size the chart for fewer months
+        "minColPx": MIN_COL_PX,
+        "wideAtPx": WIDE_CHART_PX,
         "preName": cfg.pre_name,
         "highlight": HIGHLIGHT_COLOR,
         # "<month>_<level>" -> Plotly box number: lets the page find a company's boxes
         "nodes": {f"{key[0]}_{key[1]}": idx for key, idx in node_id.items() if len(key) == 2},
         "linkColors": colors,                                          # original ribbon colors (restored on Clear)
+        "lay": ctx.lay_meta,                                           # to lay the boxes out again in the page
+        "scales": ctx.scale_packs,                                     # per ribbon scale: widths, box positions, chart height
+        "scale": ctx.open_scale,                                       # the scale the page opens with (may be fit)
+        "fit": ctx.fit_packs,                                          # the layouts the fit scale chooses from
+        # which Show/Hide combination this chart was built for (see variants.py) and which choices make a difference
+        "rank": ctx.rank or list(range(len(labels))),                  # vertical rank of every level id
+        "variant": {"only": (ctx.variant or {}).get("only") or "",
+                    "dealsOpen": 1 if ctx.deals_open else 0,
+                    "hidePre": 1 if (ctx.variant or {}).get("hide_pre") else 0,
+                    "hideOther": 1 if (ctx.variant or {}).get("hide_other") else 0,
+                    "showExcluded": 1 if (ctx.variant or {}).get("show_excluded") else 0,
+                    "orphans": 1 if (ctx.variant or {}).get("orphans") else 0},
+        "variantDims": ctx.variant_dims or {"pre": False, "other": False, "excluded": False, "success": False,
+                                            "qualified": False, "deals": False},
+        "nExcluded": int(ctx.n_excluded_default or 0),
         "pre": node_id[("pre",)] if OFF else -1,                       # box number of the Pre box (-1 = none)
         "hubspotBase": _hs_base,
         # first and last day of each month column (days since 1970-01-01), for the popup's "new this month" mark
         "monthStartDays": month_start_days,
         "monthEndDays": month_end_days,
         # the agency logo (a data address when it was downloaded), its link, and the picture size
-        "agencyLogo": agency_logo_src,
-        "agencyLogoEmbedded": agency_logo_src.startswith("data:"),
         "agencyLink": AGENCY_SITE_URL.strip(),
         "pictureScale": PICTURE_SCALE,
-        # extra details: labels, which fields form a group (the groups only set the order), and the shared text list
-        "detailLabels": detail_labels,
-        "detailGroups": detail_groups,
-        "strs": detail_strings,
-        "logoPrefixes": logo_prefixes,
+        # (detailLabels, detailGroups, strs, logoPrefixes, agencyLogo and agencyLogoEmbedded are the same in every version:
+        # they are kept once in the password screen with the shared company columns, see static["shared"])
         # numbers of the invisible helper boxes / ribbons, which the page hides
         "dummyNodes": [n_real_nodes, n_real_nodes + 1] if use_dummy else [],
         "dummyLinks": list(range(n_real_links, len(src))) if use_dummy else [],
         # every real ribbon as [start box number, end box number], so a click on a ribbon can list its companies
         "links": [[int(src[_j]), int(ctx.dst[_j])] for _j in range(n_real_links)],
-        "rows": rows,
+        # the company rows: the columns that are the same in every version live once in the password screen
+        # (window.__funnelRows, see page.py); this version brings the other columns, and the page puts the rows together
+        "rowCols": {"s": sorted(static["cols"]), "d": dynamic_fields, "dyn": dynamic_cols},
     }
+    if deal_data is not None:
+        page_data["deal"] = deal_data
     # json.dumps writes the data as text. "</" is escaped so the text can never accidentally
     # close the <script> tag it is placed in.
-    data_json = json.dumps(page_data).replace("</", "<\\/")
+    data_json = json.dumps(page_data, separators=(",", ":")).replace("</", "<\\/")
 
     # The chart itself as an HTML fragment: full_html=False (we supply the page around it),
     # include_plotlyjs=False because the Plotly library is written to assets/plotly.min.js and loaded by
