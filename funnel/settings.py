@@ -26,9 +26,9 @@ PASSWORD = "password"
 # --- Page text ---------------------------------------------------------------
 # PAGE_HEADING: the big H1 title at the top of the page and the browser tab title.
 PAGE_HEADING = "Revenue Engine"
-# CREATED_BY_NAME / CREATED_BY_EMAIL: the credit line "Created by <name> on <date and time>".
+# CREATED_BY_NAME / CREATED_BY_EMAIL: the credit line "By <name> on <date and time>".
 # The name becomes a mailto: link to the e-mail address.
-CREATED_BY_NAME = "Phil Mann at LeadCoverage"
+CREATED_BY_NAME = "P. Mann at LeadCoverage"
 CREATED_BY_EMAIL = "phil.m@leadcoverage.com"
 
 # --- HubSpot links -----------------------------------------------------------
@@ -95,7 +95,7 @@ AGENCY_SITE_URL = "https://leadcoverage.com"
 # PICTURE_SCALE: 1 = the picture is as many pixels wide as the chart is on the screen (about 2,000
 #                for a typical window). 2 = twice as many pixels in each direction (4 times the
 #                pixels and roughly 4 times the file size). 0.5 = half in each direction.
-# PICTURE_CREATED_BY: the credit line INSIDE the picture reads "Created by <this> on <date and time>".
+# PICTURE_CREATED_BY: the credit line INSIDE the picture reads "By <this> on <date and time>".
 #                The credit line on the page itself keeps CREATED_BY_NAME and the e-mail link.
 PICTURE_SCALE = 1
 PICTURE_CREATED_BY = "LeadCoverage"
