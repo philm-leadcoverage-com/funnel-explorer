@@ -210,10 +210,10 @@ def step1_load_and_check_export(ctx: Context) -> None:
             if copy_names[BUCKET_KEYS.index(_key)]:
                 copy_names[BUCKET_KEYS.index(_key)] = _name
 
-    # A bucket that no stage of this export belongs to (an account that starts at Lead has no Subscriber stage) is not
-    # part of the copied funnel.
+    # A first bucket that no stage of this export belongs to (an account that starts at Lead has no Subscriber stage) is not
+    # part of the copied funnel. MQL, SQL, Opp and Customer always are: a stage the account has no stage for copies as 0.
     for _lvl in range(len(BUCKET_KEYS)):
-        if copy_names[_lvl] and _lvl not in LV.values():
+        if copy_names[_lvl] and _lvl not in LV.values() and BUCKET_KEYS[_lvl] in ("SUBSCRIBER", "LEAD"):
             copy_names[_lvl] = ""
 
     # Print the buckets exactly as the script understood them. This is the quickest way to
