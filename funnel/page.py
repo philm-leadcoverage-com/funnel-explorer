@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any
 
 from .assets import ASSETS_FOLDER, minify_embedded, web_file
+from .clients import client_name
 from .context import Context
 from .settings import (
     CREATED_BY_EMAIL,
@@ -76,6 +77,9 @@ def build_page_and_write_files(ctx: Context) -> None:
     # The HTML comments in the template are for you, not for the visitor: they are removed.
     page_template = re.sub(r"<!--.*?-->", "", web_file("page.html"), flags=re.DOTALL)
 
+    client = client_name(cfg.portal_id)
+    for_client = f" for {client}" if client else ""                   # the credit line: "Created by <name> for <client> on <time>"
+
     def inner_page(vctx: Context) -> str:
         """Fill in the page template for ONE variant (one combination of the Show/Hide choices)."""
         if vctx.n_excluded:
@@ -89,9 +93,10 @@ def build_page_and_write_files(ctx: Context) -> None:
         return (page_template.replace("__HEADING__", html.escape(cfg.heading))          # page title and h1
                 .replace("__EMAIL__", html.escape(CREATED_BY_EMAIL, quote=True))         # mailto address in the credit line
                 .replace("__CREATED_BY__", html.escape(CREATED_BY_NAME))                 # name shown in the credit line
+                .replace("__FORCLIENT__", html.escape(for_client))                       # " for <client name>" (or nothing)
                 .replace("__CREATED_AT__", html.escape(created_at_text))                 # when this run happened
                 .replace("__PICTURE_CREDIT__",                                           # credit line inside saved pictures
-                         html.escape(f"Created by {PICTURE_CREATED_BY} on {created_at_text}", quote=True))
+                         html.escape(f"Created by {PICTURE_CREATED_BY}{for_client} on {created_at_text}", quote=True))
                 .replace("__EXCLUDED__", html.escape(excluded_text))                     # "N more in HubSpot excluded ..." note
                 .replace("__CSS_V__", css_v).replace("__JS_V__", js_v).replace("__PLOTLY_V__", plotly_v)   # cache-busting codes
                 .replace("__WRAPSTYLE__", wrap_style).replace("__PLOT__", vctx.plot_html)  # chart width and the chart itself

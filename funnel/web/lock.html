@@ -61,6 +61,8 @@ async function openVersion(name) {
   document.open(); document.write(html); document.close();
 }
 window.__funnelOpen = openVersion;
+// true when this build holds the named version (some combinations have no open-deal-flow twin, to keep the file small).
+window.__funnelHas = function (name) { return Object.prototype.hasOwnProperty.call(PAYLOADS, name); };
 
 /**
  * Try to decrypt the hidden page with the typed password.

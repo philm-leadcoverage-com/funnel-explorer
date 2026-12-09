@@ -390,7 +390,7 @@ far; it is not marked "(to date)".
 
 THE CAMERA BUTTON
 -----------------
-Once a company is selected a camera button appears next to Clear. It saves ONE PNG picture of
+Once a company is selected a small camera button appears beside the search box (the light/dark button is next to it). It saves ONE PNG picture of
 the page: the heading, one line with the note and the credit line, the selected company's panel
 (logos, details, path and the extra detail lines) and the chart with the pink highlight. The credit line in the
 picture reads "Created by <PICTURE_CREATED_BY> on <date and time>" (the page keeps the person's
@@ -479,6 +479,9 @@ HOW THE CODE IS ORGANIZED
   funnel/clients.py     The HubSpot accounts shown in the setup window, each client's start date, and the names
                         made from a client's name (folder, heading, password).
   funnel/dialog.py      The setup window.
+  funnel/errorlog.py    Collects warnings and errors and writes the errors/ log.
+  funnel/clipboard.py   Copies the password to the clipboard.
+  funnel/progress.py    The progress window (two bars and a small terminal).
   funnel/loader.py      Step 0 and 1: checks the bucket settings, reads the CSV (only the columns it needs).
   funnel/journeys.py    Step 2 to 4: which companies are charted, each company's journey, month-end snapshots.
   funnel/sankey.py      Step 5 and 6: boxes, ribbons and the Plotly figure.
@@ -486,11 +489,59 @@ HOW THE CODE IS ORGANIZED
   funnel/assets.py      Step 7, second part: the page's code, styles and Plotly library in the assets folder.
   funnel/page.py        Step 7, last part: the final page, encrypted with the password.
   funnel/cli.py         The command line and the order in which the steps run.
+  funnel/deals.py       Reads the deals CSV and matches each deal to a company.
+  funnel/dealflow.py    Deal stages, pipelines, the pink and teal lines and the open deal flow chart.
   funnel/context.py     The values the steps hand to each other.
   funnel/web/           The page itself as real files: funnel.js, funnel.css, page.html and lock.html. Edit them
                         like any web file; the program reads them every run.
 Importing any of these files does no work: nothing opens, reads a file or exits until main() runs. The settings
 of a run live in one RunSettings object that is passed along, so nothing global is overwritten.
+
+RUNNING IT, FOLDERS AND THE PROGRESS WINDOW
+-------------------------------------------
+  Double-click run-funnel.bat (Windows) to start it without opening an editor. It runs lcs-graph.py with the Python
+  launcher and keeps the window open if something goes wrong. Any option you add after the file name is passed on.
+  input/    Put the HubSpot exports here. The file chooser in the setup window opens in this folder, and the default
+            export is input/all-companies.csv. The folder is created when it is missing.
+  output/   Every run writes a new folder output/<client-name>/<yyyy-mm-dd-hh-mm-ss>/ with index.html and assets/.
+  errors/   Only when a run had a warning or an error: errors/<client-name>/<same name as the output folder>.log lists every
+            warning and error of that run (a stopped run includes the traceback). A clean run writes nothing here.
+  When you press Run in the setup window the page password is copied to the clipboard (it is never printed), so you can
+  paste it straight into the page. A progress window then opens with two bars (overall and current stage) and a small
+  terminal with the program's messages. It closes by itself when the page is ready and stays open if there is an error.
+  Use --no-progress (or SHOW_PROGRESS = False in funnel/settings.py) to run without it. Runs with --no-dialog never open it.
+
+DEALS (optional)
+----------------
+Give the script a HubSpot deals export and the deals are blended into the chart between Opportunity and Customer.
+  python lcs-graph.py companies.csv --deals deals.csv      (or use the Deals CSV box in the setup window)
+Without a deals file nothing about deals appears on the page.
+
+How a deal finds its company, in this order:
+  1. The deal has an associated company in the export (the Associated Company IDs column): that company is used.
+  2. No association, and the Company Name on the deal matches a company name exactly: attached to that company.
+  3. Otherwise the deal name becomes a temporary company (marked "Temporary company" in its details).
+A deals export that includes Associated Company IDs matches far more deals than names do. In HubSpot, add that column
+when you export deals. Temporary companies enter Opportunity, so they add to the lifecycle counts.
+
+Stages and pipelines: stage order inside a pipeline is inferred from the stage names and the closing dates, and the
+pre-sales pipeline is drawn below the sales pipeline. If the order is wrong for an account, set DEAL_PIPELINE_ORDER
+and DEAL_STAGE_ORDER in funnel/settings.py. The chart shows every pipeline, each on its own shaded background, and
+each pipeline can be collapsed.
+
+The deal flow starts closed (a padded strip under Customer that says "Open deal flow", with a 5 px dot per month). Open
+it from the strip, from the button beside "Minimize details", or from Show/Hide. Selecting a company that has deals opens
+only the pipelines it passed through, a company without deals closes the deal flow, and Clear closes it again. Random
+pick zooms to 100% and scrolls to the company's latest stage. In the open chart a company's ribbon runs lifecycle stage ->
+Opportunity -> deal stages -> Customer; with WON_DEAL_COUNTS_AS_CUSTOMER (funnel/settings.py, on) a company counts as
+Customer from the month after its deal closed won. "Deals without connected companies" in Show/Hide (off at first)
+draws the temporary companies made from deals that match no company. The first deal is the pink line, other
+deals are teal. The Help section in the page ("Deal flow") has the full list of rules and menu items.
+
+Size: each version of the page is a full copy, and every version also has an "open deal flow" twin for the usual
+combinations. A full build with deals is larger and slower than one without (about 100 MB and a minute or two for a
+33,000 company account; the Deals without connected companies copies add about 15 MB). Choosing Hide Pre-LeadCoverage or Show excluded while the deal flow is open closes the deal
+flow, because those combinations have no open version.
 
 CODE CHECKS (for anyone who changes the script)
 -----------------------------------------------
