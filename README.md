@@ -559,3 +559,7 @@ If the export has no "Date entered <stage>" column for a stage (for example SQL,
 ## Deals and companies
 
 When the deals export has HubSpot's own links ("Associated Company IDs (Primary)" and "Associated Company IDs"), each deal goes to its primary company, then to any other associated company. Deals with no association are not guessed by name, domain or date; they become deal-only companies (Show/Hide: "Show deal-only companies", off at first). A deal-only company is drawn only in the deal stages of the open deal flow, never as Opportunity or Customer, and turning the option on opens the deal flow. Export both files with all properties and all associations.
+
+## Automatic file choice
+
+When the script starts without a file on the command line, it scans the input folder and fills in both file boxes. It looks at `.csv` files with "compan" (company, companies) or "deal" in the name, checks that each has the columns of a real companies or deals export, and takes the newest of each by file creation date. The deals file must be for the same account: its associated company IDs (or company names) must be found in the companies file. If the newest deals file is for another account, older ones are tried; if none fits, the deals box stays empty. The companies file always has priority. What was chosen, and what was skipped, is shown in the setup window and printed in the terminal. You can still change either box.
