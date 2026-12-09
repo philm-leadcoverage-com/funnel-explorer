@@ -191,9 +191,18 @@ def password_for_client(name: str, portal_id: str = "") -> str:
 
 
 def heading_for_client(name: str) -> str:
-    """Put the client's name in front of the default page heading: ``"Buchanan Hauling Funnel Tracking"``."""
+    """Put the client's name in front of the default page heading: ``"Buchanan Hauling Revenue Engine"``."""
     return f"{name} {DEFAULT_HEADING}"
 
+
+
+def client_name(portal_id: str) -> str:
+    """The client's name for a portal ID (as listed in HUBSPOT_ACCOUNTS), or "" when it is not listed."""
+    portal = portal_id.strip()
+    for name, listed_id in HUBSPOT_ACCOUNTS:
+        if listed_id == portal:
+            return name
+    return ""
 
 
 def client_folder_name(portal_id: str) -> str:
