@@ -39,7 +39,7 @@ ONLY_TEXT = {"success": "only successes", "qualified": "only qualified leads", "
 
 
 def variant_label(flags: dict, opening: bool = False) -> str:
-    """A plain description of a variant for the terminal, e.g. ``"Hide Other, deal flow closed"``."""
+    """A plain description of a variant for the terminal, e.g. ``"Hide Other, deal pipeline closed"``."""
     parts = []
     if flags.get("hide_pre"):
         parts.append("Pre-LeadCoverage hidden")
@@ -53,7 +53,7 @@ def variant_label(flags: dict, opening: bool = False) -> str:
         parts.append("deals without companies shown")
     head = ", ".join(parts) if parts else "Opening view"
     if "deals_open" in flags:
-        head += ", deal flow " + ("open" if flags["deals_open"] else "closed")
+        head += ", deal pipeline " + ("open" if flags["deals_open"] else "closed")
     return head
 
 
@@ -134,7 +134,7 @@ def build_variants(ctx: Context) -> dict:
         # is rarely in Other, and the choice would only multiply the versions).
         for mode in ("deals", "won"):
             combos += [{**dict(zip(only_active, bits)), "only": mode} for bits in product((0, 1), repeat=len(only_active))]
-        # every version exists twice: with the deal flow closed (first) and open
+        # every version exists twice: with the deal pipeline closed (first) and open
         # The open twin is built only for the usual combinations (Hide Pre and Show excluded both off): every version is a
         # full copy of the page, and twins for all of them would triple the file. The page falls back to the closed version.
         # "Deals without connected companies" (off in every version above): a second copy of the usual combinations only
