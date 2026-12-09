@@ -236,6 +236,7 @@ def prepare_chart_for_variant(ctx: Context) -> None:
     ctx.ever_extra = None
     ctx.label_hook = None
     ctx.strip_below = None
+    ctx.flow_level = None
     ctx.strip_px = 0
     ctx.min_band = None
     ctx.level_tips = None
@@ -245,8 +246,60 @@ def prepare_chart_for_variant(ctx: Context) -> None:
     if (ctx.variant or {}).get("deals_open"):
         apply_open_chart(ctx)
     else:
-        ctx.strip_below = ctx.BUCKET_KEYS.index("CUSTOMER")
-        ctx.strip_px = OPEN_STRIP_PX
+        apply_collapsed_chart(ctx)
+
+
+def apply_collapsed_chart(ctx: Context) -> None:
+    """Turn this variant into the chart with the deal flow CLOSED.
+
+    Closing the deal flow only folds its stages into ONE box per month ("Deal flow"), it does not make the deals disappear:
+    a company whose stage is a deal stage that month sits in that box, so its ribbon runs Opportunity > Deal flow > Customer
+    like every other ribbon. The box sits between Opportunity and Customer; the 15 px strip with the Open button stays
+    under the Customer band.
+    """
+    from .settings import BAND_COLORS
+    deals = ctx.deals
+    K, NONE = ctx.K, ctx.NONE
+    nlife, n_deal = len(ctx.BUCKET_KEYS), len(deals.stages)
+    flow = nlife + n_deal                                    # the id of the one Deal flow level (after every real deal stage)
+    opp = ctx.BUCKET_KEYS.index("OPP")
+    colors = deal_stage_colors(deals)
+    ctx.flow_level = flow
+    ctx.strip_below = ctx.BUCKET_KEYS.index("CUSTOMER")
+    ctx.strip_px = OPEN_STRIP_PX
+    ctx.rank = list(ctx.order) + [ctx.order[opp] + 0.5]       # just above Opportunity, below every real deal stage and Customer
+    ctx.labels = list(ctx.labels) + [s["name"] for s in deals.stages] + ["Deal flow"]
+    ctx.band_colors = list(BAND_COLORS) + [colors[s["id"]] for s in deals.stages] + ["#0f766e"]
+    ctx.min_band = (nlife, 15)
+    ctx.snap = np.where((ctx.open_snap >= nlife) & (ctx.open_snap != NONE), flow, ctx.open_snap)
+    temp = _temporary_rows(ctx)
+    kinds, order, pos = deal_kind_by_level(deals), ctx.order, ctx.deal_pos
+    new_paths, extra = [], []
+    for r, (c0, times, lvls) in enumerate(ctx.paths):
+        i = ctx.all_idx[r]
+        js = ctx.company_deals.get(i, [])
+        ev = [] if i in temp else list(zip(times, lvls))
+        n_life = len(ev)
+        first = {}
+        if js:
+            here = [j for j in js if pos[j, K - 1] >= 0] or js
+            pink = pick_pink(here, pos, K - 1, kinds, order)
+            ev += [(t, flow) for t, _lv in deals.timeline[pink]]
+            starts = [t for j in js for t, _lv in deals.timeline[j]]
+            if starts:
+                first[flow] = min(starts)
+        tagged = [(t, 0 if p < n_life else 1, p, lv) for p, (t, lv) in enumerate(ev)]
+        tagged.sort(key=lambda x: (x[0], x[1], x[2]))
+        mt, ml = [], []
+        for t, _, _, lv in tagged:
+            if ml and ml[-1] == lv:
+                continue
+            mt.append(t)
+            ml.append(lv)
+        new_paths.append((c0, mt, ml))
+        extra.append(first)
+    ctx.paths = new_paths
+    ctx.ever_extra = extra
 
 
 def pick_pink(here: list[int], pos, k: int, kinds: dict, order: list[int]) -> int:
@@ -416,6 +469,7 @@ def deal_page_data(ctx: Context) -> tuple[dict | None, dict]:
                    "color": PIPE_COLORS[p % len(PIPE_COLORS)]} for p, pipe in enumerate(deals.pipelines)],
         "order": [int(v) for v in ctx.order],
         "open": 1 if ctx.deals_open else 0,
+        "flowLevel": ctx.flow_level,                                # the id of the closed chart's one Deal flow box (None when open)
         "orphans": int(ctx.deals.summary.get("temporary", 0)),      # temporary companies (deals without a connected company)
         "counts": ctx.deal_counts,
         "deals": records,
