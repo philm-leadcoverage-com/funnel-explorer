@@ -8,6 +8,7 @@ import pandas as pd
 
 from .clients import stage_label_overrides
 from .context import Context
+from .deals import add_temp_companies, load_deals
 from .settings import (
     BACKFILL_STAMP,
     BAND_COLORS,
@@ -22,6 +23,7 @@ from .settings import (
     PRE_BUCKET_MIN_STAGE,
     SQL,
     SUBSCRIBER,
+    pattern_columns,
 )
 from .stages import build_vocabulary, classify_names, normalize, own_first_name
 
@@ -51,6 +53,7 @@ def columns_to_read(header: list[str]) -> list[str]:
     wanted = set(REQUIRED) | {"Date entered current stage"}
     wanted |= {c for c in header if STAGE_DATE_COLUMN.match(c)}
     names = [name for line in DETAIL_LINES for name in line]
+    names += pattern_columns(header, names)
     if LOGO_URL_COLUMN.strip():
         names.append(LOGO_URL_COLUMN)
     wanted |= {lookup[n.strip().lower()] for n in names if n.strip().lower() in lookup}
@@ -141,6 +144,18 @@ def step1_load_and_check_export(ctx: Context) -> None:
             STAGE_COL[_m.group(1).strip().lower()] = _c
             display.setdefault(_m.group(1).strip().lower(), _m.group(1).strip())
 
+    # --- the deals export (optional): matched to the companies; deals without a company get a temporary company ---
+    deals = None
+    if cfg.deals_csv:
+        print(f"      Loading deals: {cfg.deals_csv} ...")
+        deals = load_deals(cfg.deals_csv, df, cfg.today)
+        _opp = STAGE_COL.get("opportunity") or STAGE_COL.get("opp")
+        _cust = STAGE_COL.get("customer")
+        df = add_temp_companies(deals, df, _opp, _cust)
+        _s = deals.summary
+        print(f"      {_s['deals']:,} deals in {len(deals.pipelines)} pipelines ({len(deals.stages)} stages); "
+              f"{_s['matched']:,} matched to a company {_s['by']}; {_s.get('temporary', 0):,} temporary companies added")
+
     # The text of each company's CURRENT lifecycle stage, cleaned: blanks for missing values,
     # surrounding spaces removed, all lower case (so it can be compared with the stage names).
     raw_stage = df["Lifecycle Stage"].fillna("").astype(str).str.strip()
@@ -162,7 +177,8 @@ def step1_load_and_check_export(ctx: Context) -> None:
     no_column = [display[n] for n in LV if n not in STAGE_COL]
     if no_column:
         print(f"      WARNING: no 'Date entered' column in the export for: {no_column}")
-        print("               Without those a company can only be drawn in the stage it is in now.")
+        print("               Without those a company can only be drawn in the stage it is in now (from its")
+        print('               "Date entered current stage"); companies that passed through the stage are not shown there.')
         print('               Add the "Date entered <stage> (Lifecycle Stage Pipeline)" properties to the')
         print("               HubSpot export for the full journey of each company.")
     # stage_dates[stage name] = a Python list with one date (or NaT = "no date") per CSV row.
@@ -172,6 +188,29 @@ def step1_load_and_check_export(ctx: Context) -> None:
         name: pd.to_datetime(df[STAGE_COL[name]], errors="coerce").tolist()
         for name in LV if name in STAGE_COL
     }
+    # A stage with no "Date entered <stage>" column still gets dates for the companies that are IN it now: the export's
+    # "Date entered current stage" is exactly the day they entered it. (Companies that passed through the stage earlier
+    # cannot be known without the column, so only the companies in the stage now are drawn there.)
+    if "Date entered current stage" in df.columns:
+        _cur_date = pd.to_datetime(df["Date entered current stage"], errors="coerce").tolist()
+        _created = pd.to_datetime(df["Create Date"], errors="coerce").tolist()
+        _cur_name = stage_text_norm.tolist()
+        for _name in LV:
+            if _name in stage_dates or LV[_name] == OTHER_LEVEL:
+                continue
+            _dates, _n, _fallback = [], 0, 0
+            for _i, _stage in enumerate(_cur_name):
+                if _stage != _name:
+                    _dates.append(pd.NaT)
+                    continue
+                _d = _cur_date[_i]
+                if pd.isna(_d):                               # no date for the current stage: the company's Create Date
+                    _d, _fallback = _created[_i], _fallback + 1
+                _dates.append(_d)
+                _n += 1
+            stage_dates[_name] = _dates
+            print(f'      Note: "{display[_name]}" has no Date entered column, so its {_n:,} companies use "Date entered current stage"'
+                  + (f" ({_fallback:,} without one use the Create Date)" if _fallback else "") + ".")
     # Same stages, but mapped to their level: {"lead": 2, "marketing qualified lead": 3, ...}
     # Only stages that really have a date column are included.
     STAGE_LEVEL = {name: LV[name] for name in stage_dates}
@@ -197,10 +236,10 @@ def step1_load_and_check_export(ctx: Context) -> None:
             if copy_names[BUCKET_KEYS.index(_key)]:
                 copy_names[BUCKET_KEYS.index(_key)] = _name
 
-    # A bucket that no stage of this export belongs to (an account that starts at Lead has no Subscriber stage) is not
-    # part of the copied funnel.
+    # A first bucket that no stage of this export belongs to (an account that starts at Lead has no Subscriber stage) is not
+    # part of the copied funnel. MQL, SQL, Opp and Customer always are: a stage the account has no stage for copies as 0.
     for _lvl in range(len(BUCKET_KEYS)):
-        if copy_names[_lvl] and _lvl not in LV.values():
+        if copy_names[_lvl] and _lvl not in LV.values() and BUCKET_KEYS[_lvl] in ("SUBSCRIBER", "LEAD"):
             copy_names[_lvl] = ""
 
     # Print the buckets exactly as the script understood them. This is the quickest way to
@@ -265,7 +304,7 @@ def step1_load_and_check_export(ctx: Context) -> None:
 
     # --- values handed to the later steps ---
     ctx.update(
-        BACKFILL=BACKFILL, LV=LV, STAGE_COL=STAGE_COL, STAGE_LEVEL=STAGE_LEVEL,
+        deals=deals, BACKFILL=BACKFILL, LV=LV, STAGE_COL=STAGE_COL, STAGE_LEVEL=STAGE_LEVEL,
         copy_names=copy_names, created_list=created_list, cur_list=cur_list, df=df, labels=labels,
         stage_dates=stage_dates, stage_text_norm=stage_text_norm, start=start,
     )
