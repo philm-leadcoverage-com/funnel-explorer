@@ -727,8 +727,6 @@ window.__fs = function (DATA) {
     current = i;
     sug.style.display = "none";
     showInfo(i);
-    // the camera button appears as soon as a company is selected
-    snapBtn.style.display = "inline-flex";
     if (!rows[i][6]) { setRibbons(true); }
     else { setRibbons(false); }
     draw();
@@ -755,7 +753,7 @@ window.__fs = function (DATA) {
     var had = current !== null;
     current = null; q.value = ""; sug.style.display = "none"; info.innerHTML = "";
     svg.innerHTML = "";
-    snapBtn.style.display = "none"; snapMsg.textContent = "";
+    snapMsg.textContent = "";
     setRibbons(false);
     if (had) dealClear();
   }
@@ -813,12 +811,12 @@ window.__fs = function (DATA) {
     var vi = 0;
     for (var k = 0; k < snap.length; k++) {
       while (vi + 1 < via.length && via[vi] === k) {
-        idx = DATA.nodes[k + "_" + via[vi + 1]];
+        idx = DATA.nodes[k + "_" + effLv(via[vi + 1])];
         if (idx !== undefined && boxes[idx]) pts.push(boxes[idx]);
         vi += 2;
       }
       if (snap[k] === "-") continue;
-      idx = DATA.nodes[k + "_" + lvOf(snap[k])];
+      idx = DATA.nodes[k + "_" + effLv(lvOf(snap[k]))];
       if (idx !== undefined && boxes[idx]) pts.push(boxes[idx]);
     }
     // The other deals of the company (the first deal is the pink line): a teal line through each one's stages; it rejoins the pink
@@ -826,7 +824,7 @@ window.__fs = function (DATA) {
     var tealLines = [], tealBreaks = [];
     if (DEALS && dealOpen && !rows[current][6]) {
       var mine = companyDeals(current), pinkN = pinkDeal(current);
-      var boxAt = function (k, lv) { var ix = DATA.nodes[k + "_" + lv]; return ix !== undefined ? boxes[ix] : null; };
+      var boxAt = function (k, lv) { var ix = DATA.nodes[k + "_" + effLv(lv)]; return ix !== undefined ? boxes[ix] : null; };
       mine.forEach(function (n) {
         if (n === pinkN) return;
         var d = DEALS.deals[n], pos = d[DEAL_F.pos], t = [], k0 = -1, k;
@@ -1235,10 +1233,9 @@ window.__fs = function (DATA) {
       if (kl[1] === DATA.otherLevel) showOtherToo();       // the Other box lists companies that are in Other, so show them
       title = stageName(kl[1]) + " at the end of " + MONTHS[kl[0]];
       prepareKind(kl);
-      var want = lvCh(kl[1]);
       // companies whose month-end stage string has this stage at this month
       for (var j = 0; j < rows.length; j++) {
-        if (rows[j][4] && rows[j][4].charAt(kl[0]) === want) membersNow.push(j);
+        if (rows[j][4] && effLv(lvOf(rows[j][4].charAt(kl[0]))) === kl[1]) membersNow.push(j);
         // ever been in this stage: the company's first month in it is this month or earlier
         var first = rows[j][11];
         if (first && first.length && first[kl[1]] >= 0 && first[kl[1]] <= kl[0]) membersEver.push(j);
@@ -1256,7 +1253,7 @@ window.__fs = function (DATA) {
           if (idx in popDay) return;                       // already worked out (a company can be in both lists)
           var entries = rows[idx][14], best = null, fresh = false;
           for (var p = 0; entries && p + 1 < entries.length; p += 2) {
-            if (entries[p] !== kl[1]) continue;            // an entry into a different stage
+            if (effLv(entries[p]) !== kl[1]) continue;     // an entry into a different stage (or pipeline)
             var day = entries[p + 1];
             if (day <= monthEnd && (best === null || day > best)) best = day;
             if (day >= monthStart && day <= monthEnd) fresh = true;
@@ -1285,7 +1282,7 @@ window.__fs = function (DATA) {
       membersEver.forEach(function (idx) {
         var entries = rows[idx][14];
         for (var p = 0; entries && p + 3 < entries.length; p += 2) {
-          if (entries[p] !== kl[1]) continue;              // an entry into a different stage
+          if (effLv(entries[p]) !== kl[1]) continue;       // an entry into a different stage (or pipeline)
           var inDay = entries[p + 1], outDay = entries[p + 3];
           if (inDay >= popWindow[0] && inDay <= monthEnd && outDay <= popWindow[1]) {
             membersShort.push(idx);
@@ -1358,8 +1355,8 @@ window.__fs = function (DATA) {
       var s = rows[i][4];
       if (!s) continue;
       if (fromPre) {
-        if (rows[i][7] && !rows[i][6] && s.charAt(0) === lvCh(b[1])) membersNow.push(i);
-      } else if (s.charAt(a[0]) === lvCh(a[1]) && s.charAt(b[0]) === lvCh(b[1])) {
+        if (rows[i][7] && !rows[i][6] && effLv(lvOf(s.charAt(0))) === b[1]) membersNow.push(i);
+      } else if (effLv(lvOf(s.charAt(a[0]))) === a[1] && effLv(lvOf(s.charAt(b[0]))) === b[1]) {
         membersNow.push(i);
       }
     }
@@ -1661,7 +1658,7 @@ window.__fs = function (DATA) {
    */
   async function snapshotLayout(useLogo) {
     var _nb = "__NOTICE_B64__";
-    var m = infoModel(current);
+    var m = current === null ? { name: "", rest: "", second: "", details: [], logo: null } : infoModel(current);
     var chartW = gd._fullLayout.width, chartH = gd._fullLayout.height;
     var W = Math.max(chartW, 900), pad = 20, lineH = 18;
     var font = function (bold, size) { return (bold ? "bold " : "") + size + "px Arial, Helvetica, sans-serif"; };
@@ -1932,7 +1929,7 @@ window.__fs = function (DATA) {
   function snapshotName(ext) {
     var headingEl = document.querySelector("#head h1");
     var heading = (headingEl && headingEl.textContent) || "Funnel Tracking";
-    var r = rows[current], who = r[0] || r[1] || "company";
+    var r = current === null ? null : rows[current], who = r ? (r[0] || r[1] || "company") : "all companies";
     var d = new Date(), two = function (n) { return (n < 10 ? "0" : "") + n; };
     var stamp = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
     var base = (heading + " - " + who + " - " + stamp).replace(/[\\\/:*?"<>|]+/g, "-").slice(0, 120);
@@ -1950,7 +1947,7 @@ window.__fs = function (DATA) {
    */
   async function takeSnapshot() {
     var _n = "__NOTICE_SHORT__";
-    if (current === null || snapBusy) return;
+    if (snapBusy) return;
     snapBusy = true;
     try {
       var asPng = canvasReadable();                // false = the browser would scramble a PNG
@@ -2092,15 +2089,17 @@ window.__fs = function (DATA) {
    * them from mouse hovering and clicking.
    */
   /**
-   * The closed deal flow's "Deal flow" boxes are never thinner than 15 px (3 times the 5 px dot they replace), growing upwards
-   * from their bottom edge. Only the drawing changes, never a number, and the ribbons still meet the box at its real size.
+   * The summary boxes (the closed deal flow's "Deal flow" box and a collapsed pipeline's box) are never thinner than 15 px, growing
+   * upwards from their bottom edge. Only the drawing changes, never a number, and the ribbons still meet the box at its real size.
    */
   var FLOW_BOX_MIN_PX = 15;
   function tallClosedBoxes() {
-    if (dealOpen || !DEALS || DEALS.flowLevel === null || DEALS.flowLevel === undefined) return;
+    if (!DEALS) return;
     gd.querySelectorAll(".sankey-node").forEach(function (e) {
       var d = e.__data__, key = d && idxKey[d.index];
-      if (!key || key[1] !== DEALS.flowLevel || e.style.display === "none") return;
+      var summary = key && ((DEALS.flowLevel !== null && DEALS.flowLevel !== undefined && key[1] === DEALS.flowLevel) ||
+                            (LVL[key[1]] && LVL[key[1]].kind === "pipe" && !levelHidden(key[1])));
+      if (!summary || e.style.display === "none") return;
       var rect = e.querySelector(".node-rect"), label = e.querySelector(".node-label");
       if (!rect) return;
       var cur = parseFloat(rect.getAttribute("height"));
@@ -2466,15 +2465,24 @@ window.__fs = function (DATA) {
   var collapsedPipes = {};                                  // pipeline number -> true while collapsed (open page only)
   var autoOpened = !!(carried && carried.autoOpened);       // the page was opened by selecting a company (clearing it closes it again)
   var autoExpanded = {};                                    // pipelines opened because the selected company has a deal there
+  var PIPE_LEVEL = [], STAGE_FORM = {};                     // pipeline -> its summary box level; deal stage level -> the summary box level of its pipeline
   var LVL = {}, PIPE_DEALS = [];                            // level id -> {pipe, kind, name, color}; pipeline -> number of deals
   var dealBase = (DATA.hubspotBase || "").replace("/record/0-2/", "/record/0-3/");
   if (DEALS) {
     DEALS.levels.forEach(function (l) { LVL[l.id] = l; });
+    (DEALS.pipeLevels || []).forEach(function (id, p) {         // the open page's summary box of every pipeline (its collapsed form)
+      PIPE_LEVEL[p] = id;
+      LVL[id] = { id: id, pipe: p, kind: "pipe", name: DEALS.pipes[p].name, color: DEALS.pipes[p].color };
+    });
+    DEALS.levels.forEach(function (l) { if (PIPE_LEVEL[l.pipe] !== undefined) STAGE_FORM[l.id] = PIPE_LEVEL[l.pipe]; });
     DEALS.pipes.forEach(function () { PIPE_DEALS.push(0); });
     DEALS.deals.forEach(function (d) { if (d[DEAL_F.pipe] >= 0) PIPE_DEALS[d[DEAL_F.pipe]]++; });
-    if (carried && carried.collapsed && dealOpen) carried.collapsed.forEach(function (p) { collapsedPipes[p] = true; });
+    // Every pipeline starts collapsed (one summary box each, the ribbons run through it); a list carried over from the other
+    // page, or the pipelines of a selected company, say which ones are open.
+    if (Array.isArray(carried && carried.collapsed)) carried.collapsed.forEach(function (p) { collapsedPipes[p] = true; });
+    else if (dealOpen) DEALS.pipes.forEach(function (p, n) { collapsedPipes[n] = true; });
     if (carried && carried.keepPipes && dealOpen) {
-      DEALS.pipes.forEach(function (p, n) { if (carried.keepPipes.indexOf(n) === -1) collapsedPipes[n] = true; });
+      DEALS.pipes.forEach(function (p, n) { collapsedPipes[n] = carried.keepPipes.indexOf(n) === -1; });
     }
   }
   var curValues = null, curKy = null;                       // the ribbon widths and scale the chart is drawn with now
@@ -2484,15 +2492,27 @@ window.__fs = function (DATA) {
   })();
   var lastLay = null;                                       // the layout last worked out: {pH, hS, slots: [{key, pipe, top, bottom}]}
 
-  /** Is any pipeline collapsed? */
-  function anyCollapsed() { for (var p in collapsedPipes) if (collapsedPipes[p]) return true; return false; }
-  /** Does the page need its own layout (instead of the ready-made one from Python)? */
-  function needReflow() { return gapOn || anyCollapsed(); }
-  /** Is a box in a collapsed pipeline? */
+  /** Is every pipeline collapsed (the way the open page starts)? */
+  function allCollapsed() { return !DEALS || DEALS.pipes.every(function (p, n) { return !!collapsedPipes[n]; }); }
+  /** Collapse every pipeline. */
+  function collapseAll() { collapsedPipes = {}; if (DEALS) DEALS.pipes.forEach(function (p, n) { collapsedPipes[n] = true; }); }
+  /** Does the page need its own layout (instead of the ready-made one from Python)? The open page always does: it keeps one form of every pipeline. */
+  function needReflow() { return gapOn || dealOpen; }
+  /** Is a box of the form the pipeline is NOT in (a stage of a collapsed pipeline, or the summary box of an open one)? */
+  function levelHidden(l) {
+    var v = LVL[l];
+    if (!dealOpen || !v) return false;
+    return v.kind === "pipe" ? !collapsedPipes[v.pipe] : !!collapsedPipes[v.pipe];
+  }
   function nodeHidden(i) {
     if (!dealOpen || !LAY) return false;
     var l = LAY.nodeLevel[i];
-    return l >= 0 && !!LVL[l] && !!collapsedPipes[LVL[l].pipe];
+    return l >= 0 && levelHidden(l);
+  }
+  /** The box level a company's stage is drawn in now: a stage of a collapsed pipeline is drawn as the pipeline's summary box. */
+  function effLv(l) {
+    var sm = STAGE_FORM[l];
+    return sm !== undefined && dealOpen && collapsedPipes[LVL[l].pipe] ? sm : l;
   }
 
   /**
@@ -2513,28 +2533,20 @@ window.__fs = function (DATA) {
     var bandH = {}, present = {};
     for (x = 0; x < L.nReal; x++) {
       var lv = L.nodeLevel[x];
-      if (lv < 0) continue;
+      if (lv < 0 || nodeHidden(x)) continue;
       present[lv] = true;
-      if (nodeHidden(x)) continue;
       bandH[lv] = Math.max(bandH[lv] || 0, val[x] * ky);
     }
     if (L.minBand) for (var b in bandH) if (+b >= L.minBand[0]) bandH[b] = Math.max(bandH[b], L.minBand[1]);
     var order = Object.keys(present).map(Number).sort(function (a, c) { return rk(c) - rk(a); });
-    var slots = [], slotOf = {}, cursor = L.edgePad + (L.stripTop ? L.stripPx : 0), doneStrip = {}, prevGrp = null;
+    var slots = [], slotOf = {}, cursor = L.edgePad + (L.stripTop ? L.stripPx : 0), prevGrp = null;
     order.forEach(function (lv) {
-      var hidden = dealOpen && LVL[lv] && collapsedPipes[LVL[lv].pipe], key, h;
-      var grp = LVL[lv] ? "p" + LVL[lv].pipe : "l";
+      var grp = LVL[lv] ? "p" + LVL[lv].pipe : "l", h = bandH[lv] || 0;
       if (gapOn && prevGrp !== null && grp !== prevGrp && (grp !== "l" || prevGrp !== "l")) cursor += PIPE_GAP_PX;     // more room between pipelines
       prevGrp = grp;
-      if (hidden) {
-        key = "p" + LVL[lv].pipe;
-        if (doneStrip[key]) { slotOf[lv] = doneStrip[key]; return; }
-        h = DEAL_STRIP;
-      } else { key = "l" + lv; h = bandH[lv] || 0; }
-      var slot = { key: key, pipe: hidden ? LVL[lv].pipe : -1, level: hidden ? -1 : lv, top: cursor, bottom: cursor + h };
+      var slot = { key: "l" + lv, pipe: -1, level: lv, top: cursor, bottom: cursor + h };
       slots.push(slot);
       slotOf[lv] = slot;
-      if (hidden) doneStrip[key] = slot;
       cursor += h + gap;
       if (L.stripBelow !== null && L.stripBelow !== undefined && lv === L.stripBelow) cursor += L.stripPx;
     });
@@ -2551,13 +2563,14 @@ window.__fs = function (DATA) {
       var l2 = L.nodeLevel[x];
       if (l2 < 0) { center.push(hS / 2); continue; }
       var sl = slotOf[l2];
-      center.push(nodeHidden(x) ? (sl.top + sl.bottom) / 2 : sl.bottom - val[x] * ky / 2);
+      center.push(!sl ? hS / 2 : sl.bottom - val[x] * ky / 2);
     }
     if (L.pre >= 0) {
       var wsum = 0, csum = 0;
       for (j = 0; j < nCore; j++) {
         if (L.src[j] === L.pre && L.nodeLevel[L.dst[j]] >= 0) {
           var s2 = slotOf[L.nodeLevel[L.dst[j]]];
+          if (!s2) continue;
           wsum += core[j]; csum += core[j] * (s2.top + s2.bottom) / 2;
         }
       }
@@ -2654,40 +2667,13 @@ window.__fs = function (DATA) {
         }
       }
     }
-    function button(x, y, w, label, onClick, title) {
-      var g = mk("g", { style: "pointer-events:auto;cursor:pointer" });
-      g.appendChild(mk("rect", { x: x, y: y, width: w, height: DEAL_STRIP, rx: 3, fill: dark ? "#16373a" : "#e3f4f2", stroke: strokeCol, "stroke-width": 1 }));
-      g.appendChild(stext(x + 5, y + 11, label, { "font-size": 10, "font-weight": "bold", fill: txt }));
-      var tt = mk("title", {}); tt.textContent = title; g.appendChild(tt);
-      g.addEventListener("click", function (ev) { ev.stopPropagation(); onClick(); });
-      dsvg.appendChild(g);
-    }
-    function bar(y, label, onClick, title) {
-      var r = mk("rect", { x: x0, y: y, width: x1 - x0, height: DEAL_STRIP, rx: 3, fill: dark ? "rgba(15,118,110,0.25)" : "rgba(15,118,110,0.14)",
-                           stroke: strokeCol, "stroke-width": 1, "stroke-dasharray": dealOpen ? "" : "4 3" });
-      dsvg.appendChild(r);
-      button(x0 + sx, y, 128, label, onClick, title);
-    }
-    if (!dealOpen) {
-      // closed: only the button. The deals themselves are the "Deal flow" box of every month (a real box the ribbons run through)
-      if (DEALS.flowLevel === null || DEALS.flowLevel === undefined) {
-        for (k = 0; k < MONTHS.length; k++) {
-          if (colC[k] === undefined || !columnShown(k + colOffset)) continue;
-          dsvg.appendChild(mk("rect", { x: colC[k] - bw / 2, y: by + (DEAL_STRIP - 5) / 2, width: bw, height: 5, rx: 2.5, fill: strokeCol, "fill-opacity": 0.85 }));
-        }
-      }
-      button(x0 + sx, by, 128, "▼ Open deal flow", function () { toggleDealFlow(); },
-             "Open the deal flow: the deal stages between Opportunity and Customer");
-      return;
-    }
-    bar(by, "▲ Close deal flow", function () { toggleDealFlow(); }, "Close the deal flow again");
-    counts(by + 27, 3);
+    if (!dealOpen) return;                          // closed: the deals are the "Deal flow" boxes themselves (the button is in the toolbar)
+    counts(by + 12, 3);
     // the shaded background of every pipeline: from its highest band to its lowest
     DEALS.pipes.forEach(function (pp, p) {
-      var t = Infinity, b = -Infinity, strip = null;
+      var t = Infinity, b = -Infinity;
       lastLay.slots.forEach(function (s) {
-        if (s.pipe === p) { strip = s; t = Math.min(t, s.top); b = Math.max(b, s.bottom); }
-        else if (s.level >= 0 && LVL[s.level] && LVL[s.level].pipe === p) { t = Math.min(t, s.top); b = Math.max(b, s.bottom); }
+        if (s.level >= 0 && LVL[s.level] && LVL[s.level].pipe === p) { t = Math.min(t, s.top); b = Math.max(b, s.bottom); }
       });
       if (!isFinite(t)) return;
       var col = pp.color, y0 = top + t - 2, hh = b - t + 4;
@@ -2701,12 +2687,12 @@ window.__fs = function (DATA) {
       } else {
         lines.push(pp.name.length > 18 ? pp.name.slice(0, 17) + "..." : pp.name);       // a collapsed pipeline is only 15 px high: one short line
       }
-      g.appendChild(mk("rect", { x: 5 + sx, y: y0 + 2, width: 118, height: open ? Math.min(hh - 4, 16 + 12 * lines.length) : Math.max(8, hh - 4), rx: 3, fill: dark ? "#10161c" : "#ffffff",
+      g.appendChild(mk("rect", { x: 5 + sx, y: y0 + 2, width: 118, height: Math.min(hh - 4, open ? 16 + 12 * lines.length : 18), rx: 3, fill: dark ? "#10161c" : "#ffffff",
                                  "fill-opacity": 0.9, stroke: col, "stroke-width": 1 }));
       g.appendChild(stext(10 + sx, y0 + 14, (open ? "▾ " : "▸ ") + lines[0], { "font-size": 10.5, "font-weight": "bold", fill: col }));
       for (i2 = 1; i2 < lines.length; i2++) g.appendChild(stext(10 + sx, y0 + 14 + 12 * i2, lines[i2], { "font-size": 10.5, "font-weight": "bold", fill: col }));
       if (!open) {
-        g.appendChild(stext(130 + sx, y0 + 12, PIPE_DEALS[p].toLocaleString("en-US") + " deals, collapsed. Click to open.", { "font-size": 10, fill: txt }));
+        g.appendChild(stext(130 + sx, y0 + 12, PIPE_DEALS[p].toLocaleString("en-US") + " deals in " + (DEALS.pipes[p].ids.length) + " stages. Click the name to open the stages.", { "font-size": 10, fill: txt }));
       }
       var tt2 = mk("title", {}); tt2.textContent = (open ? "Collapse " : "Open ") + "the deal pipeline " + pp.name; g.appendChild(tt2);
       g.addEventListener("click", function (ev) { ev.stopPropagation(); togglePipe(p); });
@@ -3031,16 +3017,28 @@ window.__fs = function (DATA) {
     mcount.appendChild(document.createTextNode(" = open deal with no sales activity, next step or future date."));
   }
 
+  // the deal flow button in the toolbar, beside Show/Hide: Open deal flow, or Close deal flow while it is open
+  (function () {
+    var b = document.getElementById("dealbtn");
+    if (!b) return;
+    if (!DEALS) { b.parentNode.removeChild(b); return; }
+    b.hidden = false;
+    b.textContent = dealOpen ? "\u25B2 Close deal flow" : "\u25BC Open deal flow";
+    b.title = dealOpen ? "Close the deal flow: all deals fold into one Deal flow box"
+                       : "Open the deal flow: one box per deal pipeline, each can be opened into its stages";
+    b.addEventListener("click", toggleDealFlow);
+  })();
+
   // the Show/Hide items of the deal flow
   var DEAL_MENU_ITEMS = function () {
     if (!DEALS) return [];
     var items = [{ sep: true }];
     items.push({ text: "Deal flow: " + (dealOpen ? "open" : "closed"), checked: dealOpen, keepOpen: false,
-                 title: dealOpen ? "Close the deal flow (a 15 px strip between Opportunity and Customer)" : "Open the deal flow: the deal stages between Opportunity and Customer",
+                 title: dealOpen ? "Close the deal flow: all deals fold into one Deal flow box" : "Open the deal flow: one box per deal pipeline, each can be opened into its stages",
                  run: function () { openDealFlow(!dealOpen); } });
     DEALS.pipes.forEach(function (p, n) {
       items.push({ text: "Deal pipeline: " + p.name, checked: dealOpen && !collapsedPipes[n], disabled: !dealOpen,
-                   title: dealOpen ? "Open or collapse this deal pipeline" : "Open the deal flow first", keepOpen: true,
+                   title: dealOpen ? "Open this pipeline into its stages, or collapse it into one box" : "Open the deal flow first", keepOpen: true,
                    run: function () { togglePipe(n); } });
     });
     return items;
@@ -3200,7 +3198,7 @@ window.__fs = function (DATA) {
     window.__funnelState = {
       hid: keepHid || { down: hid.down, lateral: hid.lateral, skip: hid.skip },
       scale: scaleNow, range: rangeNow, zoom: zoom, gap: gapOn,
-      collapsed: Object.keys(collapsedPipes).filter(function (p) { return collapsedPipes[p]; }).map(Number),
+      collapsed: !dealOpen && !Object.keys(collapsedPipes).length ? null : Object.keys(collapsedPipes).filter(function (p) { return collapsedPipes[p]; }).map(Number),
       autoOpened: extra && extra.autoOpened !== undefined ? extra.autoOpened : autoOpened,
       userClosed: !!(extra && extra.userClosed), focus: pendingFocus,
       keepPipes: extra && extra.keepPipes ? extra.keepPipes : null,
@@ -3305,11 +3303,11 @@ window.__fs = function (DATA) {
   /** Back to the opening Show/Hide choices (this may load another version of the chart). */
   function resetShowHide() {
     if (!viewIsDefault()) {
-      switchVersion(OPENING, OPENING_HID, { reset: { gap: true, collapsed: [] }, autoOpened: false });
+      switchVersion(OPENING, OPENING_HID, { reset: { gap: true, collapsed: null }, autoOpened: false });
       return;
     }
     hid.down = true; hid.lateral = false; hid.skip = false;
-    if (!gapOn || anyCollapsed()) { gapOn = true; collapsedPipes = {}; relayoutDeals(); }
+    if (!gapOn || (dealOpen && !allCollapsed())) { gapOn = true; if (dealOpen) collapseAll(); relayoutDeals(); }
     hideMenu.refresh();
     applyRibbons(true);
   }
@@ -3328,7 +3326,7 @@ window.__fs = function (DATA) {
     if (!viewIsDefault()) {
       // another version of the chart has to be loaded: it starts from the opening values
       switchVersion(OPENING, OPENING_HID, { noSelect: true, autoOpened: false,
-                    reset: { scale: DATA.scale, range: null, zoom: 1, gap: true, collapsed: [] } });
+                    reset: { scale: DATA.scale, range: null, zoom: 1, gap: true, collapsed: null } });
       return;
     }
     clearAll(); resetRandom(); resetDates(); resetWidth(); resetZoom(); resetShowHide();
@@ -3347,7 +3345,7 @@ window.__fs = function (DATA) {
         { text: "Random success", title: "Put the Random button back on Random success", disabled: randNow === defaultRand(), run: resetRandom },
         { text: "Date filter", title: "Show all months again", disabled: rangeNow === null, run: resetDates },
         { text: "Show/Hide", title: "Back to the opening Show/Hide choices (downward ribbons hidden, nothing else, deal flow closed)",
-          disabled: viewIsDefault() && hid.down && !hid.lateral && !hid.skip && !gapOn && !anyCollapsed(), run: resetShowHide },
+          disabled: viewIsDefault() && hid.down && !hid.lateral && !hid.skip && !gapOn && (!dealOpen || allCollapsed()), run: resetShowHide },
         { text: "Ribbon width", title: "Back to the ribbon width the page opened with", disabled: scaleNow === DATA.scale, run: resetWidth },
         { text: "Zoom", title: "Back to 100%", disabled: zoom === 1, run: resetZoom },
         { sep: true },
