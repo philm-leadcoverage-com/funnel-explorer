@@ -490,7 +490,7 @@ HOW THE CODE IS ORGANIZED
   funnel/page.py        Step 7, last part: the final page, encrypted with the password.
   funnel/cli.py         The command line and the order in which the steps run.
   funnel/deals.py       Reads the deals CSV and matches each deal to a company.
-  funnel/dealflow.py    Deal stages, pipelines, the pink and teal lines and the open deal flow chart.
+  funnel/dealflow.py    Deal stages, pipelines, the pink and teal lines and the open deal pipeline chart.
   funnel/context.py     The values the steps hand to each other.
   funnel/web/           The page itself as real files: funnel.js, funnel.css, page.html and lock.html. Edit them
                         like any web file; the program reads them every run.
@@ -529,14 +529,14 @@ pre-sales pipeline is drawn below the sales pipeline. If the order is wrong for 
 and DEAL_STAGE_ORDER in funnel/settings.py. The chart shows every pipeline, each on its own shaded background, and
 each pipeline can be collapsed.
 
-The deal flow starts closed: one "Deal flow" box per month between Opportunity and Customer, and the ribbons of companies with deals run through it. The "Open deal flow" button in the toolbar (beside Show/Hide) opens it, and the same button then reads "Close deal flow". Open, every deal pipeline is one summary box per month (all pipelines start collapsed); click a pipeline name or its Show/Hide item to open it into its stages. Ribbons run through the boxes in every state. A deal that moved between pipelines (for example pre-sales to sales) gets a ribbon between them, using the stage dates HubSpot keeps for the earlier pipeline. Selecting a company that has deals opens only the pipelines it passed through, a company without deals closes the deal flow, and Clear closes it again. The camera button works with or without a selected company. Opportunity and Customer come only from the lifecycle stage:
+The deal pipeline starts closed: one "Deal Pipeline" box per month between Opportunity and Customer, and the ribbons of companies with deals run through it. The "Open deal pipeline" button in the toolbar (beside Show/Hide) opens it, and the same button then reads "Close deal pipeline". Open, every deal pipeline is one summary box per month (all pipelines start collapsed); click a pipeline name or its Show/Hide item to open it into its stages. Ribbons run through the boxes in every state. A deal that moved between pipelines (for example pre-sales to sales) gets a ribbon between them, using the stage dates HubSpot keeps for the earlier pipeline. Selecting a company that has deals opens only the pipelines it passed through, a company without deals closes the deal pipeline, and Clear closes it again. The camera button works with or without a selected company. Opportunity and Customer come only from the lifecycle stage:
 a deal never makes a company an Opportunity and a closed-won deal never makes it a Customer. "Deals without connected companies" in Show/Hide (off at first)
 draws the temporary companies made from deals that match no company. The first deal is the pink line, other
-deals are teal. The Help section in the page ("Deal flow") has the full list of rules and menu items.
+deals are teal. The Help section in the page ("Deal Pipeline") has the full list of rules and menu items.
 
-Size: each version of the page is a full copy, and every version also has an "open deal flow" twin for the usual
+Size: each version of the page is a full copy, and every version also has an "open deal pipeline" twin for the usual
 combinations. A full build with deals is larger and slower than one without (about 100 MB and a minute or two for a
-33,000 company account; the Deals without connected companies copies add about 15 MB). Choosing Hide Pre-LeadCoverage or Show excluded while the deal flow is open closes the deal
+33,000 company account; the Deals without connected companies copies add about 15 MB). Choosing Hide Pre-LeadCoverage or Show excluded while the deal pipeline is open closes the deal
 flow, because those combinations have no open version.
 
 CODE CHECKS (for anyone who changes the script)
@@ -551,11 +551,11 @@ The settings for all three are in pyproject.toml. requirements.txt lists what th
 
 ## Exports without some "Date entered" columns
 
-If the export has no "Date entered <stage>" column for a stage (for example SQL, Opportunity, Customer), companies currently in that stage are drawn there using "Date entered current stage". Companies that passed through the stage earlier cannot be known without the column, so re-export with all the lifecycle "Date entered" properties for the full history. The deal flow strip sits at the top when a chart has no Customer box.
+If the export has no "Date entered <stage>" column for a stage (for example SQL, Opportunity, Customer), companies currently in that stage are drawn there using "Date entered current stage". Companies that passed through the stage earlier cannot be known without the column, so re-export with all the lifecycle "Date entered" properties for the full history. The deal pipeline strip sits at the top when a chart has no Customer box.
 
 ## Deals and companies
 
-When the deals export has HubSpot's own links ("Associated Company IDs (Primary)" and "Associated Company IDs"), each deal goes to its primary company, then to any other associated company. Deals with no association are not guessed by name, domain or date; they become deal-only companies (Show/Hide: "Show deal-only companies", off at first). A deal-only company is drawn only in the deal stages of the open deal flow, never as Opportunity or Customer, and turning the option on opens the deal flow. Export both files with all properties and all associations.
+When the deals export has HubSpot's own links ("Associated Company IDs (Primary)" and "Associated Company IDs"), each deal goes to its primary company, then to any other associated company. Deals with no association are not guessed by name, domain or date; they become deal-only companies (Show/Hide: "Show deal-only companies", off at first). A deal-only company is drawn only in the deal stages of the open deal pipeline, never as Opportunity or Customer, and turning the option on opens the deal pipeline. Export both files with all properties and all associations.
 
 ## Automatic file choice
 
