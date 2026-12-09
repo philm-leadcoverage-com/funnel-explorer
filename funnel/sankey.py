@@ -103,6 +103,19 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     n_levels = len(labels)                                    # the number of buckets (Other, Subscriber ... Customer; deal stages too when open)
     BAND_COLORS = ctx.band_colors or _BAND_COLORS             # the open deal chart brings its own colors
     rk = ctx.rank or list(range(n_levels))                    # vertical rank of each level id (the open chart puts deal stages between Opp and Customer)
+    # The open deal chart holds every deal pipeline in TWO forms: its stages (open) and one summary box (collapsed). Both sets of boxes
+    # exist, and a ribbon exists for every combination of forms of its two ends; the page keeps the ribbons of the form each
+    # pipeline is in and draws the others hair thin. form_map: deal stage id -> id of its pipeline's summary box.
+    form_map = ctx.form_map or {}
+    summary_ids = set(form_map.values())
+    _lut = np.arange(n_levels + 1)
+    for _a, _b in form_map.items():
+        _lut[_a] = _b
+    msnap = np.where(snap >= 0, _lut[np.maximum(snap, 0)], snap) if form_map else snap     # the snapshot with stages replaced by their pipeline
+
+    def forms(level: int) -> list:
+        """The boxes a level can be drawn as: itself, and its pipeline's summary box when it is a deal stage."""
+        return [level, form_map[level]] if level in form_map else [level]
 
     # Sankey vocabulary used from here on:
     #   node = a coloured BOX (for example "Lead, Jan 2026, 285 companies")
@@ -231,7 +244,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # One box per (month, stage) that has at least one company in it.
     for k in range(K):
         for lvl in range(n_levels):
-            n_here = int((snap[:, k] == lvl).sum())           # how many companies are in this stage this month
+            n_here = int(((msnap if lvl in summary_ids else snap)[:, k] == lvl).sum())   # how many companies are in this stage this month
             if n_here == 0:
                 continue                       # no box at all for an empty stage
             # label: "Lead  287" on the first line, "(300)" = ever been in this stage on the second
@@ -246,7 +259,11 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     if OFF:
         # Ribbons from the Pre box into the stage each Pre company held at the end of the first month.
         pre_levels, pre_counts = np.unique(snap[pre_mask, 0], return_counts=True)
+        pre_agg = Counter()
         for lvl, cnt in zip(pre_levels.tolist(), pre_counts.tolist()):
+            for fl in forms(lvl):
+                pre_agg[fl] += cnt
+        for lvl, cnt in sorted(pre_agg.items()):
             src.append(node_id[("pre",)])
             dst.append(node_id[(0, lvl)])
             real.append(cnt)
@@ -257,7 +274,13 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         # companies that exist in BOTH month k and month k+1
         both = (snap[:, k] != NONE) & (snap[:, k + 1] != NONE)
         # count companies per (stage in month k, stage in month k+1) pair
-        pair_counts = Counter(zip(snap[both, k].tolist(), snap[both, k + 1].tolist()))
+        pair_counts = Counter()
+        for (a0_, b0_), cnt0 in Counter(zip(snap[both, k].tolist(), snap[both, k + 1].tolist())).items():
+            for fa_ in forms(a0_):
+                for fb_ in forms(b0_):
+                    mixed = (fa_ in summary_ids) != (fb_ in summary_ids) and form_map.get(fa_, fa_) == form_map.get(fb_, fb_)
+                    if not mixed:                             # a ribbon between a pipeline's stage and its own summary box is never drawn
+                        pair_counts[(fa_, fb_)] += cnt0
         # biggest flows first (ties broken by the stage pair) so the output is deterministic
         for (a_, b_), cnt in sorted(pair_counts.items(), key=lambda kv: (-kv[1], kv[0])):
             src.append(node_id[(k, a_)])
@@ -307,6 +330,9 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # page swaps between them. Which ribbons and boxes exist never depends on the scale, only their sizes.
     n_nodes = len(node_labels)                                # number of boxes so far (before helper boxes)
     node_level = {idx: key[1] for key, idx in node_id.items() if len(key) == 2}   # month boxes only
+    # The chart opens with every pipeline collapsed: the boxes of a deal stage are then hair thin and take no band.
+    stage_nodes = {idx for idx, lvl in node_level.items() if lvl in form_map}
+    shown_level = {idx: lvl for idx, lvl in node_level.items() if idx not in stage_nodes}
     use_dummy = NCOLS >= 2                                    # (a single column needs no trick)
     col_n = Counter(node_col)                                 # number of boxes in each column
 
@@ -327,6 +353,12 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         """
         # widths[j] = the drawn width of ribbon j (scaled real count); placeholders are hair thin.
         core = np.concatenate([ribbon_widths(real[:n_core], mode), np.full(n_link0 - n_core, 1e-4)])
+        core_all = core
+        if stage_nodes:                                       # the layout of the opening state: stage forms off, summary forms on
+            core = core.copy()
+            for j in range(n_core):
+                if src[j] in stage_nodes or dst[j] in stage_nodes:
+                    core[j] = 1e-4
         # inflow / outflow = total ribbon width entering / leaving each box.
         inflow = np.zeros(n_nodes)
         outflow = np.zeros(n_nodes)
@@ -337,10 +369,10 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         val = np.maximum(inflow, outflow)
 
         # ky_t = pixels per unit of value, chosen so the single tallest month box is BOX_MAX_PX tall.
-        ky_t = box_max / max(float(val[x]) for x in node_level)      # pixels per unit of value
+        ky_t = box_max / max(float(val[x]) for x in shown_level)      # pixels per unit of value
         # band_h[level] = height of that stage's band = height of its tallest box.
         band_h = {}
-        for x, lvl in node_level.items():
+        for x, lvl in shown_level.items():
             band_h[lvl] = max(band_h.get(lvl, 0.0), float(val[x]) * ky_t)
         if ctx.min_band:                                      # deal stages: room for the three label lines, however few companies
             for _lv in band_h:
@@ -385,22 +417,22 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         # Vertical position: Plotly wants the CENTER of each box (pixels from the top). The
         # default centre is the middle of the chart (used by the invisible helper boxes).
         center_px = [H_s / 2] * n_nodes
-        for x, lvl in node_level.items():                     # every box sits on the bottom edge of its band
+        for x, lvl in shown_level.items():                    # every box sits on the bottom edge of its band
             # centre = bottom edge of the band minus half the box's own height
             center_px[x] = band_bottom[lvl] - float(val[x]) * ky_t / 2
         if OFF:                                  # the Pre box may overlap: center it on where its ribbons go
             pre_i = node_id[("pre",)]
             w_sum = c_sum = 0.0                  # weighted average of the target bands' middles
             for j in range(n_link0):
-                if src[j] == pre_i and dst[j] in node_level:
-                    _lv = node_level[dst[j]]
+                if src[j] == pre_i and dst[j] in shown_level:
+                    _lv = shown_level[dst[j]]
                     w_sum += float(core[j])
                     c_sum += float(core[j]) * (band_top[_lv] + band_bottom[_lv]) / 2
             if w_sum:
                 center_px[pre_i] = c_sum / w_sum
         # Convert pixels to the 0..1 fractions Plotly expects (clamped just inside the edges).
         return {
-            "ky": ky_t, "core": core, "D": D, "H_s": H_s, "band_n": len(band_h),
+            "ky": ky_t, "core": core_all, "D": D, "H_s": H_s, "band_n": len(band_h),
             "node_y": [min(max(c / H_s, 0.001), 0.999) for c in center_px],
             "domain_top": H_s / P_H,                          # Plotly wants the sankey's height as a FRACTION of the plot area
             "chart_h": P_H + MARGIN_T + MARGIN_B,
