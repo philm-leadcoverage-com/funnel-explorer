@@ -529,10 +529,7 @@ pre-sales pipeline is drawn below the sales pipeline. If the order is wrong for 
 and DEAL_STAGE_ORDER in funnel/settings.py. The chart shows every pipeline, each on its own shaded background, and
 each pipeline can be collapsed.
 
-The deal flow starts closed (one "Deal flow" box per month between Opportunity and Customer that the ribbons of companies with deals pass through, plus an "Open deal flow" button strip under Customer). Open
-it from the strip, from the button beside "Minimize details", or from Show/Hide. Selecting a company that has deals opens
-only the pipelines it passed through, a company without deals closes the deal flow, and Clear closes it again. Random
-pick zooms to 100% and scrolls to the company's latest stage. Opportunity and Customer come only from the lifecycle stage:
+The deal flow starts closed: one "Deal flow" box per month between Opportunity and Customer, and the ribbons of companies with deals run through it. The "Open deal flow" button in the toolbar (beside Show/Hide) opens it, and the same button then reads "Close deal flow". Open, every deal pipeline is one summary box per month (all pipelines start collapsed); click a pipeline name or its Show/Hide item to open it into its stages. Ribbons run through the boxes in every state. A deal that moved between pipelines (for example pre-sales to sales) gets a ribbon between them, using the stage dates HubSpot keeps for the earlier pipeline. Selecting a company that has deals opens only the pipelines it passed through, a company without deals closes the deal flow, and Clear closes it again. The camera button works with or without a selected company. Opportunity and Customer come only from the lifecycle stage:
 a deal never makes a company an Opportunity and a closed-won deal never makes it a Customer. "Deals without connected companies" in Show/Hide (off at first)
 draws the temporary companies made from deals that match no company. The first deal is the pink line, other
 deals are teal. The Help section in the page ("Deal flow") has the full list of rules and menu items.
