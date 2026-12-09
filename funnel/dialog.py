@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import calendar
-import gc
 import importlib
 import os
 from dataclasses import replace
@@ -18,11 +17,9 @@ from .clients import (
     portal_choices,
     start_date_for_portal,
 )
-from .clipboard import copy_to_clipboard
 from .settings import (
     DEFAULT_HEADING,
     HERE,
-    INPUT_FOLDER,
     PRE_BUCKET_NAME,
     RunSettings,
 )
@@ -38,7 +35,9 @@ def default_setup_values(cfg: RunSettings) -> dict[str, Any]:
         auto-detect date    off
         start date          the first day of the PREVIOUS calendar quarter, so the chart
                             covers the previous quarter and the current one
-        random-before date  the first day of the current month (for the Random success button)
+        save PNG            off
+        scale               "log"
+        random-before date  exactly 3 months before today (for the Random success button)
         pre-bucket name     the text of PRE_BUCKET_NAME in the constants block
         file                the CSV given on the command line, otherwise all-companies.csv
                             next to this script if it exists, otherwise blank
@@ -56,6 +55,11 @@ def default_setup_values(cfg: RunSettings) -> dict[str, Any]:
     if prev_quarter < 0:                                      # current quarter is Q1: go back to last year's Q4
         prev_quarter, prev_year = 3, today.year - 1
     start_default = date(prev_year, prev_quarter * 3 + 1, 1)
+    # Exactly 3 months before today; if that month is shorter (31 May -> 28/29 Feb) use its last day.
+    month, year = today.month - 3, today.year           # subtract 3 months ...
+    if month < 1:                                       # ... and wrap into the previous year if needed
+        month, year = month + 12, year - 1
+    three_months_ago = date(year, month, min(today.day, calendar.monthrange(year, month)[1]))
     # One entry per field of the window; SetupWindow reads these keys.
     return {
         "password": "",                                 # blank = no password
@@ -63,11 +67,11 @@ def default_setup_values(cfg: RunSettings) -> dict[str, Any]:
         "portal_id": "",                                # blank = nothing selected = company names are not HubSpot links
         "autodetect": False,                            # start at the oldest company?
         "start": start_default,                         # start of the previous quarter
-        "random_before": today.replace(day=1),          # the Random success button picks companies created before the current month
+        "save_png": False,                              # also write the unprotected PNG?
+        "scale": "log",                                 # ribbon width scale
+        "random_before": three_months_ago,              # the Random success button picks companies created before this
         "pre_name": cfg.pre_name,                    # label of the box for companies created before the start date
         "csv": cfg.csv if os.path.isfile(cfg.csv) else "",      # pre-select the default export when it exists
-        "deals_csv": cfg.deals_csv if cfg.deals_csv and os.path.isfile(cfg.deals_csv) else "",
-        "input_notes": list(cfg.input_notes),           # what the scan of the input folder found (shown under the file boxes)
     }
 
 
@@ -77,7 +81,7 @@ class SetupWindow:
 
     Fields (top to bottom): start date picker (the only bold label), auto-detect-start-date
     checkbox, password, page heading, HubSpot portal drop-down (with an "Other - Type ID" box),
-    the CSV file picker, the "Random Success picks
+    save-PNG checkbox, scale drop-down, the CSV file picker, the "Random Success picks
     companies created before" date picker (the only italic label) and the pre-bucket name box,
     then Run and Cancel.
 
@@ -91,12 +95,13 @@ class SetupWindow:
     Attributes:
         result: ``None`` until the user presses Run. Afterwards a dictionary with the keys
             password, heading, portal_id (digits, or "" for no links), autodetect, start (a
-            ``pandas.Timestamp``), random_before (text ``YYYY-MM-DD``, used by the
+            ``pandas.Timestamp``), save_png, scale, random_before (text ``YYYY-MM-DD``, used by the
             Random success button), pre_name (the Pre bucket label), csv (the file path) and run_time (a
             ``datetime``: the moment Run was clicked, which names the output folder).
             It stays ``None`` if the window is cancelled or closed.
     """
 
+    SCALE_CHOICES = ("log", "sqrt", "none")
     MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
     def __init__(self, defaults: dict[str, Any]) -> None:
@@ -117,7 +122,6 @@ class SetupWindow:
         self.tk, self.ttk = tk, ttk
         self.filedialog, self.messagebox = filedialog, messagebox
         self.result = None
-        self.password_copied = False
         # The last page heading and password that choosing a client filled in (None = nothing yet).
         # A field that still holds that text counts as "not typed by the user", so choosing a
         # different client may replace it; anything the user typed is never touched.
@@ -213,42 +217,42 @@ class SetupWindow:
         hint(6, "Pick the client, or Other to type an ID. Nothing picked = no links")
         self._show_portal_entry()
 
+        # --- SAVE_PNG checkbox ---------------------------------------------------------
+        label(7, "Save PNG")
+        self.save_png = tk.BooleanVar(value=defaults["save_png"])
+        ttk.Checkbutton(frame, variable=self.save_png).grid(row=7, column=1, sticky="w")
+        hint(7, "Also saves a picture. It is NOT password protected")
+
+        # --- SCALE drop-down ---------------------------------------------------------
+        label(8, "Ribbon scale")
+        self.scale = tk.StringVar(value=defaults["scale"])
+        ttk.Combobox(frame, textvariable=self.scale, values=self.SCALE_CHOICES, state="readonly",
+                     width=10).grid(row=8, column=1, sticky="w")
+        hint(8, "log = strongest compression, sqrt = gentler, none = true size")
+
         # --- CSV file picker ------------------------------------------------------------
-        label(7, "HubSpot export (CSV)")
+        label(9, "HubSpot export (CSV)")
         self.csv = tk.StringVar(value=defaults["csv"])
         file_row = ttk.Frame(frame)
-        file_row.grid(row=7, column=1, columnspan=2, sticky="w")
+        file_row.grid(row=9, column=1, columnspan=2, sticky="w")
         ttk.Entry(file_row, textvariable=self.csv, width=58).pack(side="left")
         ttk.Button(file_row, text="Browse...", command=self._browse).pack(side="left", padx=(8, 0))
 
-        # --- Deals CSV file picker (optional): the same kind of box as the companies one -----------------
-        label(8, "HubSpot Deals export (CSV)")
-        self.deals_csv = tk.StringVar(value=defaults.get("deals_csv", ""))
-        deals_row = ttk.Frame(frame)
-        deals_row.grid(row=8, column=1, columnspan=2, sticky="w")
-        ttk.Entry(deals_row, textvariable=self.deals_csv, width=58).pack(side="left")
-        ttk.Button(deals_row, text="Browse...", command=self._browse_deals).pack(side="left", padx=(8, 0))
-        ttk.Button(deals_row, text="Clear", command=lambda: self.deals_csv.set("")).pack(side="left", padx=(4, 0))
-
         # --- RANDOM_CREATED_BEFORE date picker (italic) ---------------------------------
-        label(9, "Random Success picks companies created before", self._italic_font)
+        label(10, "Random Success picks companies created before", self._italic_font)
         self._random_widget, self._get_random, _unused, _unused2 = self._date_picker(frame, defaults["random_before"])
-        self._random_widget.grid(row=9, column=1, sticky="w")
-        hint(9, "Only the Random success button uses it; Random can pick any company")
+        self._random_widget.grid(row=10, column=1, sticky="w")
+        hint(10, "Only the Random success button uses it; Random can pick any company")
 
         # --- PRE_BUCKET_NAME: the label of the box for companies older than the start date ----------
-        label(10, "Pre-bucket name")
+        label(11, "Pre-bucket name")
         self.pre_name = tk.StringVar(value=defaults["pre_name"])
-        ttk.Entry(frame, textvariable=self.pre_name, width=40).grid(row=10, column=1, sticky="w")
-        hint(10, "Label of the box for companies created before the start date")
+        ttk.Entry(frame, textvariable=self.pre_name, width=40).grid(row=11, column=1, sticky="w")
+        hint(11, "Label of the box for companies created before the start date")
 
         ttk.Label(frame, text="Stage buckets, labels, colors and the other settings are still set in the "
                               "constants block at the top of the script.",
-                  foreground="#666").grid(row=11, column=0, columnspan=3, sticky="w", pady=(12, 0))
-        notes = defaults.get("input_notes") or []
-        if notes:                                       # what the input folder scan chose, and anything that did not fit
-            ttk.Label(frame, text="Input folder scan:\n" + "\n".join(notes), foreground="#555", justify="left",
-                      wraplength=640).grid(row=12, column=0, columnspan=3, sticky="w", pady=(8, 0))
+                  foreground="#666").grid(row=12, column=0, columnspan=3, sticky="w", pady=(12, 0))
 
         # --- buttons -------------------------------------------------------------------
         buttons = ttk.Frame(frame)
@@ -371,7 +375,7 @@ class SetupWindow:
         # Password: fill it only while it is blank or the one this method made before, then show it.
         password = self.password.get()
         if not password.strip() or password == self._auto_password:
-            self._auto_password = password_for_client(name, found[1])
+            self._auto_password = password_for_client(name)
             self.password.set(self._auto_password)
             self.show_password.set(True)
             self._toggle_password()
@@ -384,34 +388,15 @@ class SetupWindow:
         """Grey out the start date picker while auto-detect is ticked (it would be ignored)."""
         self._enable_start(not self.autodetect.get())
 
-    @staticmethod
-    def _start_dir(current: str) -> str:
-        """Where a file chooser opens: the ./input folder, unless the field already holds a file from another folder."""
-        os.makedirs(INPUT_FOLDER, exist_ok=True)
-        folder = os.path.dirname(current) if current else ""
-        if folder and os.path.isdir(folder) and os.path.normcase(os.path.abspath(folder)) != os.path.normcase(HERE):
-            return folder
-        return INPUT_FOLDER
-
     def _browse(self) -> None:
         """Open the file chooser and put the picked CSV path in the file field."""
         current = self.csv.get().strip()
-        start_dir = self._start_dir(current)
+        start_dir = os.path.dirname(current) if current and os.path.dirname(current) else HERE
         picked = self.filedialog.askopenfilename(
             parent=self.root, title="Choose the HubSpot companies export", initialdir=start_dir,
             filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
         if picked:
             self.csv.set(os.path.normpath(picked))
-
-    def _browse_deals(self) -> None:
-        """Open the file chooser for the optional deals export."""
-        current = self.deals_csv.get().strip() or self.csv.get().strip()
-        start_dir = self._start_dir(current)
-        picked = self.filedialog.askopenfilename(
-            parent=self.root, title="Choose the HubSpot DEALS export (optional)", initialdir=start_dir,
-            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
-        if picked:
-            self.deals_csv.set(os.path.normpath(picked))
 
     def _on_cancel(self) -> None:
         """Close the window without running anything (``result`` stays None)."""
@@ -430,11 +415,6 @@ class SetupWindow:
         if not csv_path or not os.path.isfile(csv_path):
             self.messagebox.showerror("File not found", "Choose the HubSpot export (a CSV file) first.",
                                       parent=self.root)
-            return
-        deals_path = self.deals_csv.get().strip().strip('"')
-        if deals_path and not os.path.isfile(deals_path):
-            self.messagebox.showerror("File not found", "The deals export was not found. Choose it again or press Clear "
-                                      "(the page is then built without a deal pipeline).", parent=self.root)
             return
         # 2) The portal: a client from the list gives its ID; "Other - Type ID" needs a number typed in
         #    (it goes into the HubSpot links); nothing selected means no links.
@@ -459,8 +439,6 @@ class SetupWindow:
                     "No password is set.\n\nAnyone who gets the page can read every company name, "
                     "domain and Record ID in it.\n\nContinue without a password?", parent=self.root):
                 return
-        # The password goes to the clipboard so it can be pasted straight into the page's password box (never printed).
-        self.password_copied = bool(password) and copy_to_clipboard(password, self.root)
         # 4) Everything is fine: store the choices (this is what ask_settings() returns) and close the window.
         self.result = {
             "password": password,
@@ -468,12 +446,12 @@ class SetupWindow:
             "portal_id": portal,
             "autodetect": bool(self.autodetect.get()),
             "start": pd.Timestamp(self._get_start()),
+            "save_png": bool(self.save_png.get()),
+            "scale": self.scale.get(),
             "random_before": self._get_random().strftime("%Y-%m-%d"),
             "pre_name": self.pre_name.get().strip() or PRE_BUCKET_NAME,
             "csv": csv_path,
-            "deals_csv": deals_path,
             "run_time": datetime.now(),                      # the moment Run was clicked: names the output folder
-            "password_copied": self.password_copied,
         }
         self.root.destroy()
 
@@ -532,25 +510,21 @@ def choose_run_settings(cfg: RunSettings) -> RunSettings:
         choice = {}
         print(f"Setup window unavailable ({type(err).__name__}: {err}).")
         print("Using the values in the constants block instead.")
-    gc.collect()                                # free the setup window's Tk objects now, in this thread
     if choice is None:
         raise SystemExit("Setup cancelled. Nothing was generated.")
     if not choice:
         return cfg
     # The window's result uses the same names as the RunSettings fields.
-    names = ("password", "heading", "portal_id", "autodetect", "start",
-             "random_before", "pre_name", "csv", "deals_csv")
+    names = ("password", "heading", "portal_id", "autodetect", "start", "save_png", "scale",
+             "random_before", "pre_name", "csv")
     cfg = replace(cfg, **{name: choice[name] for name in names}, run_time=choice.get("run_time", cfg.run_time))
     # Echo the choices to the console (the password itself is never printed, only "set" or "none").
     print("Settings chosen in the setup window:")
     print(f"      file: {cfg.csv}")
-    print(f"      deals file: {cfg.deals_csv or 'none (no deal pipeline)'}")
     print(f"      heading: {cfg.heading!r} | password: {'set' if cfg.password else 'none'} | "
           f"portal ID: {cfg.portal_id or 'none'}")
     print(f"      start date: {'auto-detect' if cfg.autodetect else f'{cfg.start:%Y-%m-%d}'} | "
-          f"Random success before: {cfg.random_before}")
+          f"scale: {cfg.scale} | save PNG: {cfg.save_png} | Random success before: {cfg.random_before}")
     print(f"      pre-bucket name: {cfg.pre_name!r}")
     print(f"      run started: {cfg.run_time:%Y-%m-%d %H:%M:%S}")
-    if choice.get("password_copied"):
-        print("      The password was copied to the clipboard: paste it into the page's password box.")
-    return replace(cfg, password_copied=bool(choice.get("password_copied")))
+    return cfg

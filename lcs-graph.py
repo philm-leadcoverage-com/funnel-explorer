@@ -13,7 +13,6 @@ funnel/clients.py. The full guide is in README.md.
 """
 from __future__ import annotations
 
-import builtins
 import importlib
 import sys
 
@@ -25,18 +24,17 @@ if sys.version_info < (3, 9):  # noqa: UP036 - kept on purpose: it gives a frien
     )
 
 # A clear message (with the exact command to run) instead of a raw "ModuleNotFoundError" traceback.
-# ``builtins.ImportError`` is the ordinary ImportError, written this way because that form passes the VS Code lint check.
 try:
     import numpy  # noqa: F401  (only checked here; the real imports are in the funnel package)
     import pandas  # noqa: F401
     import plotly.graph_objects  # noqa: F401
-except builtins.ImportError as _import_error:
+except ImportError as _import_error:
     # Work out which of the three are missing, so the message can list them all at once.
     _missing_packages = []
     for _package in ("numpy", "pandas", "plotly"):
         try:
             importlib.import_module(_package)  # just try to load it; we only care if it fails
-        except builtins.ImportError:
+        except ImportError:
             _missing_packages.append(_package)
     if not _missing_packages:
         raise  # some other import problem: show the real error
@@ -49,7 +47,7 @@ except builtins.ImportError as _import_error:
     )
     if __name__ == "__main__":
         raise SystemExit(_message) from None  # run as a program: just the friendly message
-    raise builtins.ImportError(_message) from _import_error  # imported by other code: a normal, catchable error
+    raise ImportError(_message) from _import_error  # imported by other code: a normal, catchable error
 
 from funnel import __version__  # noqa: E402
 from funnel.cli import main, parse_args  # noqa: E402

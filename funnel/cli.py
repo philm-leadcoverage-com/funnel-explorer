@@ -6,21 +6,23 @@ import os
 from collections.abc import Sequence
 from dataclasses import replace
 
-from . import __version__, errorlog, progress
+from . import __version__
 from .assets import write_assets_folder
-from .clients import client_folder_name
 from .context import Context
 from .dialog import choose_run_settings
-from .inputscan import pick_inputs
+from .journeys import (
+    step2_filter_companies,
+    step3_build_stage_paths,
+    step4_snapshot_each_month,
+)
 from .loader import step0_prepare_settings, step1_load_and_check_export
 from .page import build_page_and_write_files, load_aesgcm
+from .sankey import step5_build_nodes_and_links, step6_draw_chart
+from .search_index import step7_build_search_index_and_page_data
 from .settings import (
-    ERRORS_ROOT,
     HERE,
-    INPUT_FOLDER,
     RunSettings,
 )
-from .variants import build_variants
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -48,62 +50,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter)
     # The optional positional argument: the path of the export.
     parser.add_argument("csv", nargs="?", metavar="CSV",
-                        help="the HubSpot companies export (default: all-companies.csv in the input folder). "
+                        help="the HubSpot companies export (default: all-companies.csv next to this script). "
                              "A relative path is taken from the folder you run the command in")
-    parser.add_argument("--deals", metavar="CSV", default=None,
-                        help="the HubSpot DEALS export (optional; without it the page has no deal pipeline)")
     # Two on/off switches (store_true: False unless the flag is given) and --version.
     parser.add_argument("--no-dialog", action="store_true",
                         help="do not open the setup window; use the constants as written "
                              "(the same as SHOW_DIALOG = False)")
-    parser.add_argument("--no-progress", action="store_true",
-                        help="do not show the progress window (the messages go to the console instead)")
     parser.add_argument("--no-open", action="store_true",
                         help="do not open the finished page in the browser (handy for scheduled runs)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser.parse_args(argv)
 
-
-
-def _build(ctx: Context) -> int:
-    """Everything after the setup window: read the export, build every version of the chart and write the files.
-
-    Returns:
-        0 when the page was written, 1 when the CSV could not be found.
-    """
-    tracker = progress.TRACKER
-    try:
-        tracker.begin("[1/7] Loading the export")
-        step1_load_and_check_export(ctx)                 # read the CSV, check it, find the stage columns
-        tracker.finish_unit(progress.LOAD_UNITS)
-        # Steps 2 to 7 run once for every combination of the Show/Hide choices that change the company list (Other,
-        # Pre-LeadCoverage, Excluded): the page swaps between the finished charts. The default one comes first.
-        ctx.variants = build_variants(ctx)
-        default = next(iter(ctx.variants.values()))
-        for field in ("data_json", "plot_html", "fig", "CHART_W", "n_excluded"):
-            setattr(ctx, field, getattr(default, field))
-        tracker.begin("Writing the assets folder (code, styles, Plotly)")
-        write_assets_folder(ctx)                         # assets/: code, styles and Plotly
-        tracker.advance(progress.ASSETS_UNITS, 1.0)
-        build_page_and_write_files(ctx)                  # index.html (encrypted when a password is set), then opens it
-        tracker.finish()                                 # 100% only now: the page is written AND opened
-        return 0                                         # success
-    except FileNotFoundError as err:
-        print(f"File not found: {err.filename or err}")
-        print("Give the path of the HubSpot export (python lcs-graph.py \"D:\\exports\\acme.csv\") or put "
-              "all-companies.csv in the input folder.")
-        return 1
-
-
-def _write_error_log(log: errorlog.RunLog, ctx: Context | None) -> None:
-    """Write errors/<client>/<run name>.log when the run had a warning or an error (nothing is written otherwise)."""
-    cfg = ctx.cfg if ctx is not None else RunSettings()
-    out_dir = getattr(ctx, "out_dir", None) if ctx is not None else None
-    run_name = os.path.basename(out_dir) if out_dir else f"{cfg.run_time:%Y-%m-%d-%H-%M-%S}"
-    client = os.path.basename(os.path.dirname(out_dir)) if out_dir else client_folder_name(cfg.portal_id)
-    path = errorlog.finish(log, ERRORS_ROOT, client, run_name, cfg.csv)
-    if path:
-        print(f"Warnings or errors were logged to {path}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -126,49 +83,40 @@ def main(argv: Sequence[str] | None = None) -> int:
     # A relative CSV path from the command line means "relative to where YOU ran the command", so it
     # is made absolute BEFORE the working folder changes below.
     csv_from_command_line = os.path.abspath(args.csv) if args.csv else None
-    log = errorlog.start()                                   # keeps every warning and error for errors/<client>/<run>.log
-    ctx: Context | None = None
     try:
-        # Make the script's folder the "current directory" so relative file names (input/all-companies.csv)
+        # Make the script's folder the "current directory" so relative file names (all-companies.csv)
         # always refer to the script's own folder, wherever you launched it from. (The output goes to
-        # OUTPUT_ROOT, the "output" folder next to the script, in a new folder per run.)
+        # OUTPUT_ROOT, which is the script's folder too, in a new folder per run.)
         os.chdir(HERE)
         cfg = RunSettings(open_browser=not args.no_open)      # the constants, with today's date and the start time
         if csv_from_command_line:
             cfg = replace(cfg, csv=csv_from_command_line)
-        if args.deals:
-            cfg = replace(cfg, deals_csv=os.path.abspath(args.deals))
         if args.no_dialog:
             cfg = replace(cfg, show_dialog=False)
-        input_notes: list[str] = []
-        if not csv_from_command_line:                         # no file named: use the newest matching exports in ./input
-            picked = pick_inputs(INPUT_FOLDER)
-            input_notes = picked.notes
-            for line in input_notes:
-                print(f"      Input folder: {line}")
-            if picked.companies:
-                cfg = replace(cfg, csv=picked.companies)
-            if picked.deals and not args.deals:
-                cfg = replace(cfg, deals_csv=picked.deals)
-        cfg = replace(cfg, input_notes=tuple(input_notes))
-        if args.no_progress:
-            cfg = replace(cfg, show_progress=False)
         ctx = Context(cfg=cfg)                               # the values the steps hand to each other
         # The pipeline. Each call reads what earlier steps left in ctx and adds its own results.
         step0_prepare_settings(ctx)              # validate the settings first, before any window opens
         ctx.cfg = choose_run_settings(ctx.cfg)   # the setup window (may replace some settings)
-        load_aesgcm()              # stop right away if the package is missing
-        if ctx.cfg.show_progress and ctx.cfg.show_dialog and progress.can_open_window():
-            note = "The password was copied to the clipboard." if ctx.cfg.password_copied else ""
-            return progress.run_with_progress(lambda: _build(ctx), note=note)
-        progress.reset()
-        return _build(ctx)
+        if ctx.cfg.password:
+            # Check now, before the slow processing starts, so a missing package does not waste time.
+            load_aesgcm()          # stop right away if the package is missing
+        step1_load_and_check_export(ctx)                 # read the CSV, check it, find the stage columns
+        step2_filter_companies(ctx)                      # decide which companies are charted
+        step3_build_stage_paths(ctx)                     # each company's journey through the stages
+        step4_snapshot_each_month(ctx)                   # its stage at the end of every month
+        step5_build_nodes_and_links(ctx)                 # boxes and ribbons, with their positions
+        step6_draw_chart(ctx)                            # the Plotly figure
+        step7_build_search_index_and_page_data(ctx)      # per-company data for the page, plus the chart HTML
+        write_assets_folder(ctx)                         # assets/: code, styles and Plotly
+        build_page_and_write_files(ctx)                  # index.html (encrypted when a password is set)
+        return 0                                         # success
+    except FileNotFoundError as err:
+        print(f"File not found: {err.filename or err}")
+        print("Give the path of the HubSpot export (python lcs-graph.py \"D:\\exports\\acme.csv\") or put "
+              "all-companies.csv next to the script.")
+        return 1
     except KeyboardInterrupt:
         print("\nStopped.")
         return 130
-    except BaseException as err:
-        log.add_exception(err)
-        raise
     finally:
         os.chdir(saved_folder)                  # put the working folder back
-        _write_error_log(log, ctx)
