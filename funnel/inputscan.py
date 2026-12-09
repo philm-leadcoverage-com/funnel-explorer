@@ -123,7 +123,7 @@ def pick_inputs(folder: str) -> InputChoice:
             out.companies = comp[0]
             out.notes.append(f"Companies file: {os.path.relpath(comp[0], folder)} (newest of {len(comp)} valid)")
             if not deal:
-                out.notes.append("No deals export (a .csv with 'deal' in its name) was found, so there is no deal flow.")
+                out.notes.append("No deals export (a .csv with 'deal' in its name) was found, so there is no deal pipeline.")
             for path in deal:
                 ok, why = same_account(comp[0], path)
                 if ok:
@@ -132,7 +132,7 @@ def pick_inputs(folder: str) -> InputChoice:
                     break
                 out.notes.append(f"Skipped {os.path.relpath(path, folder)}: it looks like another account ({why})")
             if deal and not out.deals:
-                out.notes.append("No deals file matches the companies file, so no deal flow is filled in. The companies file has priority.")
+                out.notes.append("No deals file matches the companies file, so no deal pipeline is filled in. The companies file has priority.")
     except Exception as err:  # noqa: BLE001 - the scan only helps; a failure must never stop the run
         out.notes.append(f"The input folder could not be scanned ({type(err).__name__}: {err}).")
     return out
