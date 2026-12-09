@@ -11,7 +11,9 @@ import plotly.graph_objects as go
 
 from .context import Context
 from .settings import (
-    BAND_COLORS,
+    BAND_COLORS as _BAND_COLORS,
+)
+from .settings import (
     BAND_GAP_PX,
     BOX_MAX_PX,
     BOX_WIDTH_PX,
@@ -98,7 +100,9 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     ) = (
         ctx.K, ctx.NONE, ctx.labels, ctx.month_ends, ctx.n_pre, ctx.paths, ctx.pre_mask, ctx.snap,
     )
-    n_levels = len(labels)                                    # the number of buckets (Other, Subscriber ... Customer)
+    n_levels = len(labels)                                    # the number of buckets (Other, Subscriber ... Customer; deal stages too when open)
+    BAND_COLORS = ctx.band_colors or _BAND_COLORS             # the open deal chart brings its own colors
+    rk = ctx.rank or list(range(n_levels))                    # vertical rank of each level id (the open chart puts deal stages between Opp and Customer)
 
     # Sankey vocabulary used from here on:
     #   node = a coloured BOX (for example "Lead, Jan 2026, 285 companies")
@@ -178,11 +182,15 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # jumped from Lead to Opp. The page adds these stages to the highlight and to the path text.
     via = []
     _chart_start = month_ends[0].replace(day=1).normalize()   # the first day of the first month; earlier stages belong to the Pre bucket
-    for _c0, _times, _lvls in paths:
+    for _row, (_c0, _times, _lvls) in enumerate(paths):
         first_seen = {}                                       # level -> earliest moment this company was in it
         for _t, _lv in zip(_times, _lvls):
             if _lv not in first_seen or _t < first_seen[_lv]:
                 first_seen[_lv] = _t
+        if ctx.ever_extra:                                    # deal stages of ALL the company's deals (open chart)
+            for _lv, _t in ctx.ever_extra[_row].items():
+                if _lv not in first_seen or _t < first_seen[_lv]:
+                    first_seen[_lv] = _t
         _first_k = [-1] * n_levels                            # first month column per stage (-1 = never)
         for _lv, _t in first_seen.items():
             _k0 = bisect_left(month_ends, _t)                 # first month whose end is on/after that moment
@@ -227,7 +235,8 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
             if n_here == 0:
                 continue                       # no box at all for an empty stage
             # label: "Lead  287" on the first line, "(300)" = ever been in this stage on the second
-            add_node((k, lvl), f"{labels[lvl]}  {n_here:,}<br>({int(ever_in[k, lvl]):,})",
+            _text = (ctx.label_hook(k, lvl, n_here, int(ever_in[k, lvl])) if ctx.label_hook else None)
+            add_node((k, lvl), _text or f"{labels[lvl]}  {n_here:,}<br>({int(ever_in[k, lvl]):,})",
                      BAND_COLORS[lvl], k + OFF, 10 - lvl)          # order: Customer top ... Other bottom
 
     # --- the ribbons ---------------------------------------------------------------------
@@ -257,7 +266,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
             if a_ == b_:
                 colors.append(STAYED_COLOR)
                 link_kind.append("stayed")
-            elif b_ > a_:
+            elif rk[b_] > rk[a_]:
                 # moved UP: tinted with the color of the stage it moved into
                 colors.append(hex_to_rgba(BAND_COLORS[b_], 0.55))
                 link_kind.append("moved up")
@@ -330,13 +339,19 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         band_h = {}
         for x, lvl in node_level.items():
             band_h[lvl] = max(band_h.get(lvl, 0.0), float(val[x]) * ky_t)
+        if ctx.min_band:                                      # deal stages: room for the three label lines, however few companies
+            for _lv in band_h:
+                if _lv >= ctx.min_band[0]:
+                    band_h[_lv] = max(band_h[_lv], float(ctx.min_band[1]))
         # Stack the bands from the top (highest stage) to the bottom (Subscriber).
         band_top, band_bottom = {}, {}
         cursor = float(EDGE_PAD_PX)                           # y position (pixels from the top) of the next band
-        for lvl in sorted(band_h, reverse=True):              # top band first
+        for lvl in sorted(band_h, key=lambda v: -rk[v]):      # top band first
             band_top[lvl] = cursor
             band_bottom[lvl] = cursor + band_h[lvl]
             cursor += band_h[lvl] + BAND_GAP_PX
+            if ctx.strip_below is not None and lvl == ctx.strip_below:
+                cursor += ctx.strip_px                        # room for the closed deal flow's 15 px strip
         H_s = cursor - BAND_GAP_PX + EDGE_PAD_PX              # height of the sankey in pixels
 
         # col_S[c] = sum of the box values of column c.
@@ -380,7 +395,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
                 center_px[pre_i] = c_sum / w_sum
         # Convert pixels to the 0..1 fractions Plotly expects (clamped just inside the edges).
         return {
-            "core": core, "D": D, "H_s": H_s, "band_n": len(band_h),
+            "ky": ky_t, "core": core, "D": D, "H_s": H_s, "band_n": len(band_h),
             "node_y": [min(max(c / H_s, 0.001), 0.999) for c in center_px],
             "domain_top": H_s / P_H,                          # Plotly wants the sankey's height as a FRACTION of the plot area
             "chart_h": P_H + MARGIN_T + MARGIN_B,
@@ -410,7 +425,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
                 _hi = _mid
         _lay = layout_for(fit_base, _lo)
         if not fit_packs or _lay["chart_h"] > fit_packs[-1]["height"]:
-            fit_packs.append({"height": _lay["chart_h"], "D": round(float(_lay["D"]), 6),
+            fit_packs.append({"height": _lay["chart_h"], "D": round(float(_lay["D"]), 6), "ky": round(float(_lay["ky"]), 8),
                               "domainTop": round(float(_lay["domain_top"]), 6),
                               "nodeY": [round(float(y), 5) for y in _lay["node_y"]]})
         _target *= 1.018
@@ -451,7 +466,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # What the page needs to switch the scale: per scale the ribbon widths, the box positions (the two helper
     # boxes sit in the middle), the sankey's share of the plot height and the chart height in pixels.
     scale_packs = {
-        m: {"values": [float(w) for w in full_widths(lay)],
+        m: {"values": [float(w) for w in full_widths(lay)], "ky": float(lay["ky"]),
             "nodeY": lay["node_y"] + [0.5] * (n_nodes - n_real_nodes),
             "domainTop": lay["domain_top"], "height": lay["chart_h"]}
         for m, lay in layouts.items()
@@ -478,8 +493,24 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     hover = [f"{link_kind[j]}: {real[j]:,} companies" if link_kind[j] != "placeholder" else ""
              for j in range(len(real))]
 
+    # Everything the page needs to lay the boxes out again itself (Show/Hide > Gap between stages, a collapsed deal pipeline):
+    # the same arithmetic as ``layout_for`` above, done in the page (see reflow in funnel.js).
+    _pre_i = node_id[("pre",)] if OFF else -1
+    _lvl_of = {idx: key[1] for key, idx in node_id.items() if len(key) == 2}
+    lay_meta = {
+        "nodeLevel": [_lvl_of.get(_x, -1) for _x in range(n_nodes)],
+        "nodeCol": [int(c) for c in node_col],
+        "src": [int(s_) for s_ in src], "dst": [int(d_) for d_ in dst],
+        "nCore": int(n_core), "nLink0": int(n_link0), "nThin": int(n_thin), "useDummy": bool(use_dummy), "nReal": int(n_real_nodes),
+        "edgePad": EDGE_PAD_PX, "pad": PAD_PX, "hdrGap": HEADER_GAP_PX, "marginT": MARGIN_T, "marginB": MARGIN_B,
+        "gap": BAND_GAP_PX, "pre": _pre_i,
+        "minBand": list(ctx.min_band) if ctx.min_band else None,
+        "stripBelow": ctx.strip_below, "stripPx": ctx.strip_px,
+    }
+
     # --- values handed to the later steps ---
     ctx.update(
+        lay_meta=lay_meta,
         CHART_H=CHART_H, CHART_W=CHART_W, DOMAIN_TOP=DOMAIN_TOP,
         MARGIN_B=MARGIN_B, MARGIN_T=MARGIN_T, OFF=OFF,
         PAD_PX=PAD_PX, colors=colors, dst=dst,
@@ -526,7 +557,9 @@ def step6_draw_chart(ctx: Context) -> None:
     from .settings import STAGE_HOVER
     node_tip = [""] * len(node_labels)
     for key_, idx_ in ctx.node_id.items():
-        if len(key_) == 2 and isinstance(key_[0], int) and 0 <= key_[1] < len(STAGE_HOVER) and idx_ < len(node_tip):
+        if ctx.level_tips and len(key_) == 2 and key_[1] in ctx.level_tips and idx_ < len(node_tip):
+            node_tip[idx_] = ctx.level_tips[key_[1]]
+        elif len(key_) == 2 and isinstance(key_[0], int) and 0 <= key_[1] < len(STAGE_HOVER) and idx_ < len(node_tip):
             node_tip[idx_] = "<br>".join(textwrap.wrap(STAGE_HOVER[key_[1]], 55))
     fig = go.Figure(go.Sankey(
         arrangement="fixed",
@@ -550,7 +583,7 @@ def step6_draw_chart(ctx: Context) -> None:
         title=dict(text=(f"Company lifecycle flow by month ({len(paths):,} companies)"
                          f"<br><sup>Grey = stayed, colored = moved up, dark grey = moved down.</sup>"),
                    x=0.5, xanchor="center", y=0.985, yanchor="top"),
-        font=dict(size=11), height=CHART_H, margin=dict(l=20, r=20, t=MARGIN_T, b=MARGIN_B),
+        font=dict(size=11), height=CHART_H, margin=dict(l=(132 if ctx.deals is not None else 20), r=20, t=MARGIN_T, b=MARGIN_B),
         plot_bgcolor="white", width=CHART_W,
     )
     # Every column label below is centred over its column (xanchor="center"). Plotly's default, "auto", would
