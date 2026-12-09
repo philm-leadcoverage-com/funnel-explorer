@@ -22,7 +22,7 @@
     --shadow: rgba(23, 78, 166, .18);
     --backdrop: rgba(0, 0, 0, .35);
     --scroll-track: #eceff3; --scroll-thumb: #9aa4b2; --scroll-thumb-hover: #7c8798;
-    --new: #d00000; --warn: #b45309; --err: #b00020;
+    --new: #d00000; --warn: #b45309; --err: #b00020; --ok: #1a7f37;
     --head-bg: #f4f6fb; --ex-bg: #eef3ff;
   }
   html.dark {
@@ -39,7 +39,7 @@
     --shadow: rgba(0, 0, 0, .55);
     --backdrop: rgba(0, 0, 0, .62);
     --scroll-track: #171d28; --scroll-thumb: #4a5973; --scroll-thumb-hover: #5f7191;
-    --new: #ff8a8a; --warn: #f2a65a; --err: #ff8b9b;
+    --new: #ff8a8a; --warn: #f2a65a; --err: #ff8b9b; --ok: #5fd08a;
     --head-bg: #202a3a; --ex-bg: #1f2b44;
   }
   a { color: var(--link); }
@@ -49,8 +49,15 @@
          height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
   #head, #bar { flex: 0 0 auto; }
   /* Header block: the title, then ONE line: the "companies excluded" note followed by the credit line. */
-  #head h1 { font-size: 24px; margin: 16px 20px 2px; }
-  #meta { font-size: 13px; color: var(--muted); margin: 2px 20px 12px; white-space: nowrap; }
+  /* The title and the note + credit line share ONE line: the title on the left, the note on the right (the same
+     13 px text as before). On a window too narrow for both, the note drops under the title. */
+  #head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 24px; padding: 0 20px 6px; }
+  #head h1 { font-size: 24px; margin: 14px 0 0; }
+  #hlogo { align-self: center; margin: 10px 0 0 14px; line-height: 0; }
+  #hlogo img { height: 28px; width: auto; border-radius: 5px; background: #fff; display: block; }
+  #head #searchrow { flex: 1 1 260px; max-width: 520px; margin: 12px 0 0; }
+  #head #q { width: 100%; }
+  #meta { font-size: 13px; color: var(--muted); margin: 0; white-space: nowrap; text-align: right; margin-left: auto; }
   #excluded { color: var(--muted); }
   /* The excluded note is a link that lists those companies. */
   #excluded a { color: var(--link); text-decoration: underline; cursor: pointer; }
@@ -63,7 +70,7 @@
   #searchrow { position: relative; display: inline-block; vertical-align: middle; }
   /* The search box and the buttons (menu buttons too) have the same height and sit on one line. */
   #q, #bar button, #bar select { box-sizing: border-box; height: 36px; vertical-align: middle; }
-  #q { width: 440px; padding: 0 12px; font-size: 14px; border: 1px solid var(--input-border); border-radius: 8px;
+  #q { width: clamp(120px, 8vw, 440px); padding: 0 12px; font-size: 14px; border: 1px solid var(--input-border); border-radius: 8px;
        background: var(--input-bg); color: var(--text); }
   #q:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--shadow); }
   #q::placeholder { color: var(--faint); }
@@ -74,17 +81,36 @@
   #bar button:active:not(:disabled) { transform: translateY(1px); }
   #bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #bar button:disabled { opacity: .55; box-shadow: none; }
+  /* The camera and light/dark buttons in the header: the same look, smaller. */
+  #hbtns button { border: 1px solid var(--btn-border); border-radius: 7px; background: var(--btn-bg); color: var(--btn-text);
+                  box-shadow: 0 1px 2px var(--shadow); font-family: inherit; }
+  #hbtns button:hover { background: var(--btn-hover); border-color: var(--btn-hover-border); }
+  #hbtns button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* Clear is a soft rose, so it stands apart from the blue buttons. */
-  #bar #clear { background: var(--clear-bg); border-color: var(--clear-border); color: var(--clear-text); }
-  #bar #clear:hover:not(:disabled) { background: var(--clear-hover); border-color: var(--clear-border); }
+  #bar #clearmenu .ddface, #bar #clearmenu .ddcaretbtn { background: var(--clear-bg); border-color: var(--clear-border); color: var(--clear-text); }
+  #bar #clearmenu .ddface:hover:not(:disabled), #bar #clearmenu .ddcaretbtn:hover:not(:disabled) { background: var(--clear-hover); border-color: var(--clear-border); }
+  #bar .ddcustrow select { box-sizing: border-box; height: 30px; padding: 0 6px; font-size: 13px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--text); }
   /* The Dark mode / Light mode button: a small half-filled circle and its name. */
-  #bar #theme { padding: 0 12px; font-size: 14px; line-height: 1; margin-left: 6px; cursor: pointer; }
-  .themeicon { display: inline-block; box-sizing: border-box; width: 13px; height: 13px; margin-right: 7px; vertical-align: -2px;
+  /* The zoom buttons: one joined group  -  fit  100%  +  . */
+  #zoombox { display: inline-flex; margin-left: 3px; vertical-align: middle; }
+  #bar #zoombox button { border-radius: 0; margin: 0 0 0 -1px; padding: 0 11px; min-width: 38px; font-size: 14px; line-height: 1; cursor: pointer; }
+  #bar #zoombox button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; font-size: 18px; }
+  #bar #zoombox button:last-child { border-radius: 0 8px 8px 0; font-size: 17px; }
+  #bar #zoombox #zval { min-width: 58px; }
+  #hbtns { display: flex; align-items: center; gap: 6px; margin: 12px 0 0 -10px; }
+  #hbtns button { box-sizing: border-box; width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .themeicon { display: inline-block; box-sizing: border-box; width: 13px; height: 13px; margin-right: 0; vertical-align: -2px;
                border: 2px solid currentColor; border-radius: 50%; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
-  #clear, #snap { padding: 0 12px; font-size: 14px; line-height: 1; margin-left: 6px; cursor: pointer; }
+  /* Line icons on the toolbar buttons, drawn in the button's own text colour. */
+  .bicon { display: inline-block; flex: none; vertical-align: -3px; margin-right: 7px; }
+  .bicon.only { margin-right: 0; }
+  #bar .dd .ddicon { display: inline-flex; line-height: 0; }
+  #bar .dd .ddicon .bicon { margin-right: 0; vertical-align: 0; }
+  #bar #zoombox #zfit .bicon { margin-right: 0; }
+  #bar #zoombox #zval .bicon { margin-right: 5px; }
   /* The drop-down menus (Random, Dates, Show/Hide, Ribbon width). Their buttons look like the other toolbar buttons;
      a menu with something switched on has a light blue button. Random is a split button: the button and an arrow. */
-  .dd { position: relative; display: inline-block; vertical-align: middle; margin-left: 6px; }
+  .dd { position: relative; display: inline-block; vertical-align: middle; margin-left: 3px; }
   #bar .dd .ddface, #bar .dd .ddcaretbtn { padding: 0 10px; font-size: 14px; line-height: 1; cursor: pointer; }
   #bar .dd .ddface { display: inline-flex; align-items: center; gap: 8px; }
   #bar .dd .ddface:disabled { cursor: default; }
@@ -95,9 +121,9 @@
   /* The little arrow, drawn with borders (no symbol character, so every system shows it the same). */
   .ddcaret { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent;
              border-right: 4px solid transparent; border-top: 5px solid currentColor; }
-  .ddmenu { display: none; position: absolute; left: 0; top: calc(100% + 2px); z-index: 70; min-width: 230px;
+  .ddmenu { max-height: 75vh; overflow-y: auto; display: none; position: absolute; left: 0; top: calc(100% + 2px); z-index: 70; min-width: 230px;
             background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 18px var(--shadow);
-            padding: 4px 0; }
+            padding: 4px 0; max-height: calc(100vh - 150px); overflow-y: auto; overflow-x: hidden; }
   .dd.open .ddmenu { display: block; }
   /* The items. #bar button sets a fixed height for the toolbar buttons, so the items take their own. */
   #bar .ddmenu button.dditem { display: flex; align-items: center; gap: 6px; width: 100%; height: auto; margin: 0;
@@ -122,8 +148,22 @@
                       border-radius: 6px; background: var(--input-bg); color: var(--text); }
   #bar .ddmenu button.ddapply { height: 30px; padding: 0 16px; margin-top: 6px; font-size: 13px; cursor: pointer; }
   .ddmsg { color: var(--err); font-size: 12px; margin-top: 4px; min-height: 0; }
+  /* The Export menu: roomier than the other menus (the headings and the button had no space around them). */
+  #copymenu .ddmenu { min-width: 290px; padding: 10px 0; }
+  #copymenu .ddmenu > .ddcusthead { padding: 8px 18px 4px; margin: 0; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  #bar #copymenu .ddmenu button.dditem { padding: 9px 18px 9px 14px; gap: 10px; }
+  #copymenu .ddmenu > .ddsep { margin: 8px 0; }
+  #copymenu .ddmenu > .ddcustom { padding: 8px 18px 12px; }
+  #bar #copymenu .ddmenu button.ddapply { display: block; width: calc(100% - 36px); margin: 10px 18px 4px; height: 36px; font-size: 14px; }
+  /* The toast: the answer to every export (green = saved, red = failed). A click on it dismisses it. */
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); max-width: min(560px, calc(100vw - 32px));
+           padding: 12px 18px; border-radius: 10px; border-left: 5px solid var(--accent); background: var(--panel); color: var(--text);
+           box-shadow: 0 8px 24px var(--shadow); font-size: 14px; line-height: 1.4; z-index: 200; opacity: 0; pointer-events: none;
+           transition: opacity .18s, transform .18s; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; }
+  #toast.ok { border-left-color: var(--ok); }
+  #toast.err { border-left-color: var(--err); }
   /* The camera button (saves a picture) is hidden until a company is selected. */
-  #snap { font-size: 16px; display: none; }
   #snapmsg { font-size: 12px; color: var(--muted); margin-left: 8px; vertical-align: middle; }
   /* The drop-down list of matching companies (hidden until you type). */
   #sug { position: absolute; left: 0; top: 38px; width: 640px; max-height: 330px; overflow-y: auto;
@@ -137,6 +177,10 @@
   /* A company with many details can be tall: the panel scrolls instead of taking over the screen. */
   #info { font-size: 13px; margin-top: 8px; line-height: 1.5; max-height: 38vh; overflow-y: auto; }
   #info .path { color: var(--text); }
+  /* The Minimize / Expand button at the bottom of the company details; minimized, only the name line stays. */
+  #info .infobtn { position: sticky; bottom: 0; background: var(--bar-bg); padding: 3px 0 0; text-align: right; clear: both; }
+  #bar #info .infobtn button { height: 24px; padding: 0 10px; font-size: 12px; cursor: pointer; }
+  #info.min .path, #info.min dl.detail, #info.min .logocol { display: none; }
   /* The logo column floats at the left, so the text runs along its right side and, once it is below the
      logos, continues all the way to the left margin. It holds the company logo (a link to its website)
      with the agency logo underneath. */
@@ -178,7 +222,7 @@
   #months { position: sticky; top: 0; z-index: 6; height: 28px; margin-bottom: -28px; box-sizing: border-box;
             background: var(--bg); border-bottom: 1px solid var(--line); }
   .mcol { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; color: var(--text);
-          font: bold 12px "Open Sans", verdana, arial, sans-serif; line-height: 27px; }
+          font: bold 1em "Open Sans", verdana, arial, sans-serif; line-height: 27px; }
   /* The compass: four round arrow buttons in a cross. Each one jumps to an edge of the chart. */
   #compass { position: absolute; right: 32px; bottom: 32px; z-index: 20; display: grid; opacity: .92;
              grid-template-columns: repeat(3, 26px); grid-template-rows: repeat(3, 26px); gap: 3px; }
@@ -195,7 +239,9 @@
   #cs svg { transform: rotate(180deg); }
   /* The chart and the highlight overlay are stacked on top of each other. */
   /* flow-root: the frozen month row's margins stay inside the wrap and cannot move it. */
-  #wrap { position: relative; display: flow-root; background: var(--bg); }
+  #wrap { position: relative; display: flow-root; background: var(--bg); transform-origin: 0 0; }
+  /* The zoom: #wrap is scaled by the page code; this holder takes the scaled size, so the scroll bars are right. */
+  #zoomhost { position: relative; overflow: hidden; }
   /* The overlay draws the pink line and outlines; it ignores the mouse so the chart stays clickable. */
   #ov { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 5; }
   /* The popup (stage company list): a dimmed full-screen backdrop plus a white dialog. */
@@ -212,7 +258,7 @@
              background: var(--input-bg); color: var(--text); }
   #mfilter:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--shadow); }
   /* The three-way switch at the top of the popup: "in the stage at month end", "ever been in the stage" or "only in stage for this month". */
-  #mmode { display: flex; gap: 6px; margin: 10px 16px 0; }
+  #mmode { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 16px 0; }
   .mmode { flex: 1; padding: 7px 8px; font-size: 13px; cursor: pointer; border: 1px solid var(--btn-border);
            background: var(--btn-bg); color: var(--btn-text); border-radius: 6px; }
   .mmode:hover:not(.on) { background: var(--btn-hover); border-color: var(--btn-hover-border); }
@@ -238,3 +284,10 @@
   .mrow { padding: 6px 16px; font-size: 13px; cursor: pointer; border-top: 1px solid var(--line); }
   .mrow:hover { background: var(--hover); }
   .mrow .sub { color: var(--muted); }
+
+  /* ---- the deal pipeline ---- */
+  #mkind { display: flex; gap: 6px; margin: 8px 16px 0; }
+  .tealdot { color: #0f9d9a; font-size: 30px; line-height: 0; vertical-align: -0.2em; font-weight: bold; margin: 0 4px; }
+  .dealtag { font-weight: bold; margin-left: 4px; }
+  a.dealname { font-weight: bold; }
+  #dov text { font-family: Arial, sans-serif; }
