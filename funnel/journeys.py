@@ -151,7 +151,7 @@ def step2_filter_companies(ctx: Context) -> None:
         # only when "Show deal-only companies" is on. Whatever their Create Date, they are then charted as normal companies.
         temp = _temporary_rows(ctx)
         if temp:
-            show_temp = bool(variant.get("orphans") and variant.get("deals_open"))
+            show_temp = bool(variant.get("orphans"))
             keep = [i for i in keep if i not in temp]
             pre_keep = [i for i in pre_keep if i not in temp]
             for i in sorted(temp):

@@ -529,7 +529,7 @@ pre-sales pipeline is drawn below the sales pipeline. If the order is wrong for 
 and DEAL_STAGE_ORDER in funnel/settings.py. The chart shows every pipeline, each on its own shaded background, and
 each pipeline can be collapsed.
 
-The deal flow starts closed (a padded strip under Customer that says "Open deal flow", with a 5 px dot per month). Open
+The deal flow starts closed (one "Deal flow" box per month between Opportunity and Customer that the ribbons of companies with deals pass through, plus an "Open deal flow" button strip under Customer). Open
 it from the strip, from the button beside "Minimize details", or from Show/Hide. Selecting a company that has deals opens
 only the pipelines it passed through, a company without deals closes the deal flow, and Clear closes it again. Random
 pick zooms to 100% and scrolls to the company's latest stage. Opportunity and Customer come only from the lifecycle stage:

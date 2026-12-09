@@ -349,7 +349,8 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
         # the "Hide skipped stages" option hides ribbons from the first stage or Lead straight to Opp or Customer
         "skipFrom": [BUCKET_KEYS.index("SUBSCRIBER"), BUCKET_KEYS.index("LEAD")],
         "skipTo": [BUCKET_KEYS.index("OPP"), BUCKET_KEYS.index("CUSTOMER")]
-                  + ([s["id"] for s in ctx.deals.stages] if ctx.deals_open else []),
+                  + ([s["id"] for s in ctx.deals.stages] if ctx.deals_open else [])
+                  + ([ctx.flow_level] if ctx.flow_level is not None else []),
         # the chart's width rule, so the date range drop-down can size the chart for fewer months
         "minColPx": MIN_COL_PX,
         "wideAtPx": WIDE_CHART_PX,
