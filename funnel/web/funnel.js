@@ -28,6 +28,7 @@ window.__fs = function (DATA) {
   function lvCh(l) { return String.fromCharCode(48 + l); }
   /** The name of a level for text: a deal stage also says its pipeline ("Closed (Active Sales Pipeline)"). */
   function stageName(l) {
+    if (DEALS && DEALS.flowLevel !== null && DEALS.flowLevel !== undefined && l === DEALS.flowLevel) return "Deal flow";
     var v = DEALS && DEALS.levels ? DEALS.levels.filter(function (x) { return x.id === l; })[0] : null;
     return v ? v.name + " (" + DEALS.pipes[v.pipe].name + ")" : STAGE[l];
   }
@@ -2091,42 +2092,30 @@ window.__fs = function (DATA) {
    * them from mouse hovering and clicking.
    */
   /**
-   * Make the Closed won and Closed lost boxes of the open deal flow CLOSED_BOX_SCALE times as tall (they are thin: few deals
-   * close in a month). A box grows upwards from its bottom edge, at most to the height of its stage's band, so a box that is
-   * already tall stays as it is and nothing overlaps. Only the drawing changes, never a number.
+   * The closed deal flow's "Deal flow" boxes are never thinner than 15 px (3 times the 5 px dot they replace), growing upwards
+   * from their bottom edge. Only the drawing changes, never a number, and the ribbons still meet the box at its real size.
    */
-  var CLOSED_BOX_SCALE = 3;
+  var FLOW_BOX_MIN_PX = 15;
   function tallClosedBoxes() {
-    if (!dealOpen || !LAY || !LVL) return;
-    var items = [], bandMax = {};
+    if (dealOpen || !DEALS || DEALS.flowLevel === null || DEALS.flowLevel === undefined) return;
     gd.querySelectorAll(".sankey-node").forEach(function (e) {
       var d = e.__data__, key = d && idxKey[d.index];
-      if (!key || e.style.display === "none") return;
-      var lv = LVL[key[1]];
-      if (!lv || (lv.kind !== "won" && lv.kind !== "lost")) return;
+      if (!key || key[1] !== DEALS.flowLevel || e.style.display === "none") return;
       var rect = e.querySelector(".node-rect"), label = e.querySelector(".node-label");
       if (!rect) return;
       var cur = parseFloat(rect.getAttribute("height"));
-      if (rect.dataset.tallH && Math.abs(cur - parseFloat(rect.dataset.tallH)) < 0.01) {      // already enlarged by an earlier draw
-        cur = parseFloat(rect.dataset.origH);
-      }
-      items.push({ rect: rect, label: label, h: cur, level: key[1] });
-      bandMax[key[1]] = Math.max(bandMax[key[1]] || 0, cur);
-    });
-    var floorPx = LAY.minBand ? LAY.minBand[1] : 50;
-    items.forEach(function (it) {
-      var cap = Math.max(bandMax[it.level], floorPx), nh = Math.max(it.h, Math.min(it.h * CLOSED_BOX_SCALE, cap));
-      var grow = nh - it.h;
-      it.rect.dataset.origH = String(it.h);
-      it.rect.dataset.tallH = String(nh);
-      it.rect.setAttribute("height", String(nh));
-      it.rect.setAttribute("y", String(-grow));
-      if (it.label && grow > 0 && it.label.getAttribute("transform") !== it.label.dataset.tallT) {     // Plotly puts the label back on every draw
-        var m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(it.label.getAttribute("transform") || "");
+      if (rect.dataset.tallH && Math.abs(cur - parseFloat(rect.dataset.tallH)) < 0.01) cur = parseFloat(rect.dataset.origH);
+      var nh = Math.max(cur, FLOW_BOX_MIN_PX), grow = nh - cur;
+      rect.dataset.origH = String(cur);
+      rect.dataset.tallH = String(nh);
+      rect.setAttribute("height", String(nh));
+      rect.setAttribute("y", String(-grow));
+      if (label && grow > 0 && label.getAttribute("transform") !== label.dataset.tallT) {      // Plotly puts the label back on every draw
+        var m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(label.getAttribute("transform") || "");
         if (m) {
           var t = "translate(" + m[1] + "," + (parseFloat(m[2]) - grow / 2) + ")";
-          it.label.setAttribute("transform", t);
-          it.label.dataset.tallT = t;
+          label.setAttribute("transform", t);
+          label.dataset.tallT = t;
         }
       }
     });
@@ -2680,10 +2669,12 @@ window.__fs = function (DATA) {
       button(x0 + sx, y, 128, label, onClick, title);
     }
     if (!dealOpen) {
-      // closed: only the button, and a 5 px dot in every month as wide as the boxes, so the ribbons keep their rhythm
-      for (k = 0; k < MONTHS.length; k++) {
-        if (colC[k] === undefined || !columnShown(k + colOffset)) continue;
-        dsvg.appendChild(mk("rect", { x: colC[k] - bw / 2, y: by + (DEAL_STRIP - 5) / 2, width: bw, height: 5, rx: 2.5, fill: strokeCol, "fill-opacity": 0.85 }));
+      // closed: only the button. The deals themselves are the "Deal flow" box of every month (a real box the ribbons run through)
+      if (DEALS.flowLevel === null || DEALS.flowLevel === undefined) {
+        for (k = 0; k < MONTHS.length; k++) {
+          if (colC[k] === undefined || !columnShown(k + colOffset)) continue;
+          dsvg.appendChild(mk("rect", { x: colC[k] - bw / 2, y: by + (DEAL_STRIP - 5) / 2, width: bw, height: 5, rx: 2.5, fill: strokeCol, "fill-opacity": 0.85 }));
+        }
       }
       button(x0 + sx, by, 128, "▼ Open deal flow", function () { toggleDealFlow(); },
              "Open the deal flow: the deal stages between Opportunity and Customer");
@@ -3190,8 +3181,6 @@ window.__fs = function (DATA) {
   function switchVersion(change, keepHid, extra) {
     var v = { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded, dealsOpen: VAR.dealsOpen || 0, orphans: VAR.orphans || 0 };
     for (var f in change) v[f] = change[f];
-    if ("orphans" in change && v.orphans) v.dealsOpen = 1;     // deal-only companies live in the deal stages: the deal flow opens
-    else if (!v.dealsOpen) v.orphans = 0;                      // ... and a closed deal flow has none
     if (v.only) v.hideOther = 0;                       // successes, qualified leads and companies with deals are never picked from Other
     var mkKey = function () { return versionKey(v); };
     var key = mkKey(), has = function (k) { return typeof window.__funnelHas !== "function" || window.__funnelHas(k); };
@@ -3274,7 +3263,7 @@ window.__fs = function (DATA) {
         if (DEALS.orphans) {
           list.push({ text: "Show deal-only companies", checked: !!VAR.orphans,
                       title: VAR.orphans ? "On: deals that are not connected to any company are drawn as their own companies (" + DEALS.orphans.toLocaleString("en-US") + "), only in the deal stages. They are never Opportunity or Customer. Click to hide them."
-                                         : "Off: deals that are not connected to any company stay out of the chart. Click to show them (" + DEALS.orphans.toLocaleString("en-US") + " deal-only companies) in the deal stages, never as Opportunity or Customer. This opens the deal flow.",
+                                         : "Off: deals that are not connected to any company stay out of the chart. Click to show them (" + DEALS.orphans.toLocaleString("en-US") + " deal-only companies) in the deal stages, never as Opportunity or Customer. ",
                       run: function () { switchVersion({ orphans: VAR.orphans ? 0 : 1 }); } });
         }
         list.push({ sep: true });
