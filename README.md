@@ -75,8 +75,6 @@ Every time the script starts (while SHOW_DIALOG = True) a small window asks for:
       HubSpot portal ID        drop-down of the accounts in HUBSPOT_ACCOUNTS, in alphabetical order;
                                nothing selected = company names are not links. The first entry,
                                "Other - Type ID", shows a box where you type any other portal ID
-      Save PNG                 tick to also save a picture (NOT password protected)
-      Ribbon scale             log, sqrt or none
       HubSpot export (CSV)     file picker
       Random Success picks companies created before
                                (italic) calendar picker; only the Random success
@@ -90,12 +88,14 @@ the drop-down, you can change the box afterwards, and it is ignored while auto-d
 more fields are filled only while they are still at their defaults: a heading of "Funnel Tracking" becomes "<Client> Funnel Tracking", and a
 blank password becomes the client name in lower case, with every run of spaces and special
 characters turned into one hyphen, plus "-funnel" (Century Supply Chain Solutions ->
-century-supply-chain-solutions-funnel); the Show box is then ticked so the password can be read. A
+century-supply-chain-solutions-funnel); the Show box is then ticked so the password can be read. A client
+listed in ACCOUNT_PASSWORDS (clients.py) gets that password instead (today only Unilog). A
 heading or password you typed yourself is never changed. A password made this way can be guessed
 by anyone who knows the client's name, so replace it when the data matters.
 What you choose REPLACES the matching constants for that run only (PASSWORD, PAGE_HEADING,
-HUBSPOT_PORTAL_ID, AUTODETECT_DATE, START, SAVE_PNG, SCALE, RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME
-and the CSV file). The moment you press Run is remembered too: it names the run's output folder (see
+HUBSPOT_PORTAL_ID, AUTODETECT_DATE, START, RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME
+and the CSV file). SAVE_PNG and SCALE are no longer in the window: the camera button on the report saves a picture,
+and the Ribbon width drop-down on the report switches the scale (SCALE only sets which one the page opens with). The moment you press Run is remembered too: it names the run's output folder (see
 WHAT YOU GET). Everything else still comes from the constants block. Press Cancel (or close the
 window) to stop without generating anything. Set SHOW_DIALOG = False to skip the window and
 use the constants as written. If no window can be opened (no tkinter, or a computer with no
@@ -279,6 +279,11 @@ THE RANDOM BUTTONS AND THE JOURNEY HIGHLIGHT
   * and was created before the date asked for in the setup window (RANDOM_CREATED_BEFORE).
 "Random qualified lead" selects a company that is NOW in MQL or SQL and was a Subscriber or Lead before, with the
 same created-before date.
+"Hide Downward Movement" hides the dark grey ribbons (companies that moved back down the funnel). Only the
+drawing changes: the numbers, popups and company lists stay the same, the hidden ribbons cannot be clicked, and the
+saved picture shows what is on screen. Click it again to show them.
+The "Ribbon width" drop-down next to it switches between Log, Square root and True size without rebuilding the
+page (the layout of all three is built in advance).
 The pink highlight follows the selected company's journey box by box. The boxes show where a company is at the
 END of each month, so a company that moves through several stages inside one month would look as if it jumped.
 The highlight therefore also outlines the stages it only passed THROUGH during a month: a company that was a Lead

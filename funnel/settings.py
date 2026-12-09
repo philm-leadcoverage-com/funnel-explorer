@@ -194,7 +194,7 @@ BACKFILL_STAMP = "AUTO"
 # --- Launch window -------------------------------------------------------------
 # True : a setup window opens first. What you choose there REPLACES, for that run only, the
 #        constants PASSWORD, PAGE_HEADING, HUBSPOT_PORTAL_ID, AUTODETECT_DATE, START,
-#        SAVE_PNG, SCALE, RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME and the CSV file. (So the values typed for
+#        RANDOM_CREATED_BEFORE, PRE_BUCKET_NAME and the CSV file (SAVE_PNG and SCALE are not asked in the window). (So the values typed for
 #        those constants above are only used when this is False or the window cannot open.)
 # False: no window; the script uses the constants exactly as written above (handy for
 #        scheduled or unattended runs).
@@ -239,6 +239,7 @@ SAVE_PNG = False            # the PNG is NOT password protected, do not share it
 #   "log"  : width ~ log(1 + count)   strongest compression (default)
 #   "sqrt" : width ~ sqrt(count)      gentler compression
 #   "none" : width ~ count            true proportions
+# This is the scale the page OPENS with; the report has a drop-down to switch between all three.
 # Example: 28,000 companies and 1 company differ 28,000x in reality but only about 15x
 # on screen with "log", so the single company is still visible.
 SCALE = "log"

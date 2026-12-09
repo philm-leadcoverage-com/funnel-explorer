@@ -13,8 +13,8 @@
          padding: 10px 20px; }
   /* Wrapper that lets the suggestion list be positioned under the search box. */
   #searchrow { position: relative; display: inline-block; vertical-align: middle; }
-  /* The search box and all four buttons have the same height and sit on one line. */
-  #q, #bar button { box-sizing: border-box; height: 36px; vertical-align: middle; }
+  /* The search box, the buttons and the ribbon width drop-down have the same height and sit on one line. */
+  #q, #bar button, #bar select { box-sizing: border-box; height: 36px; vertical-align: middle; }
   #q { width: 440px; padding: 0 10px; font-size: 14px; border: 1px solid #999; border-radius: 4px; }
   #clear, #rand, #success, #snap { padding: 0 12px; font-size: 14px; line-height: 1; margin-left: 6px; cursor: pointer; }
   /* The camera button (saves a picture) is hidden until a company is selected. */

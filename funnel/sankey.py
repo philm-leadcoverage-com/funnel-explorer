@@ -16,7 +16,7 @@ from .settings import (
     BOX_MAX_PX,
     BOX_WIDTH_PX,
     CARRIED_LABEL,
-    LABELS,
+    MARKED_DATES,
     MIN_COL_PX,
     MIN_WIDTH_SHARE,
     MOVED_DOWN_COLOR,
@@ -85,10 +85,11 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # --- values produced by earlier steps ---
     cfg = ctx.cfg
     (
-        K, NONE, month_ends, n_pre, paths, pre_mask, snap,
+        K, NONE, labels, month_ends, n_pre, paths, pre_mask, snap,
     ) = (
-        ctx.K, ctx.NONE, ctx.month_ends, ctx.n_pre, ctx.paths, ctx.pre_mask, ctx.snap,
+        ctx.K, ctx.NONE, ctx.labels, ctx.month_ends, ctx.n_pre, ctx.paths, ctx.pre_mask, ctx.snap,
     )
+    n_levels = len(labels)                                    # the number of buckets (Other, Subscriber ... Customer)
 
     # Sankey vocabulary used from here on:
     #   node = a coloured BOX (for example "Lead, Jan 2026, 285 companies")
@@ -98,6 +99,8 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # items that make Plotly behave (explained where they are created).
     print(f"[5/7] Building Sankey (width scaling = {cfg.scale}) ...")
     MARGIN_T, MARGIN_B = 170, 45   # pixels of blank space above the chart (month headers live here) / below it (month names live here)
+    if MARKED_DATES:
+        MARGIN_B = 120             # room for the notes written under the month names
     HEADER_GAP_PX = 60          # space between the month headers and the top of the chart
     EDGE_PAD_PX = 12            # space above the top band and below the bottom band
     PAD_PX = 14                 # plotly's own spacing between boxes (needed for its size math)
@@ -149,12 +152,12 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # not on the month-end snapshots.
     #   ever_diff[k, lvl]  = number of companies whose FIRST visit to stage lvl happens in month k
     #   ever_in[k, lvl]    = running total of ever_diff up to month k = the number in brackets
-    # ever_first[r] = for company number r, a list of 6 numbers: the first month column in which
+    # ever_first[r] = for company number r, one number per bucket: the first month column in which
     # it was in each stage (-1 = never). The popup uses it to list the companies that have "ever
     # been in" a stage: a company counts for (stage S, month k) when ever_first[r][S] is between
     # 0 and k.
     ever_first = []
-    ever_diff = np.zeros((K + 1, 6), dtype=int)
+    ever_diff = np.zeros((K + 1, n_levels), dtype=int)
     # entry_days[r] = for company number r, every moment it ENTERED a stage, as whole days since
     # 1970-01-01: [stage, day, stage, day, ...]. The popup uses it for the red "new this month"
     # asterisk and for sorting by "Date entered stage".
@@ -171,7 +174,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         for _t, _lv in zip(_times, _lvls):
             if _lv not in first_seen or _t < first_seen[_lv]:
                 first_seen[_lv] = _t
-        _first_k = [-1] * 6                                   # first month column per stage (-1 = never)
+        _first_k = [-1] * n_levels                            # first month column per stage (-1 = never)
         for _lv, _t in first_seen.items():
             _k0 = bisect_left(month_ends, _t)                 # first month whose end is on/after that moment
             if _k0 < K:
@@ -210,13 +213,13 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         add_node(("pre",), f"{cfg.pre_name}  {n_pre:,}", PRE_BUCKET_COLOR, 0, 5)
     # One box per (month, stage) that has at least one company in it.
     for k in range(K):
-        for lvl in range(6):
+        for lvl in range(n_levels):
             n_here = int((snap[:, k] == lvl).sum())           # how many companies are in this stage this month
             if n_here == 0:
                 continue                       # no box at all for an empty stage
             # label: "Lead  287" on the first line, "(300)" = ever been in this stage on the second
-            add_node((k, lvl), f"{LABELS[lvl]}  {n_here:,}<br>({int(ever_in[k, lvl]):,})",
-                     BAND_COLORS[lvl], k + OFF, 10 - lvl)          # order: Customer top ... Subscriber bottom
+            add_node((k, lvl), f"{labels[lvl]}  {n_here:,}<br>({int(ever_in[k, lvl]):,})",
+                     BAND_COLORS[lvl], k + OFF, 10 - lvl)          # order: Customer top ... Other bottom
 
     # --- the ribbons ---------------------------------------------------------------------
     # Parallel lists describing every ribbon: where it starts (src), where it ends (dst), the
@@ -253,93 +256,142 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
                 colors.append(MOVED_DOWN_COLOR)
                 link_kind.append("moved down")
 
-    # widths[j] = the drawn width of ribbon j (log/sqrt-compressed real count).
-    widths = ribbon_widths(real, cfg.scale)
-
     # Plotly decides each node's column from the links, so a box with no incoming ribbon would
     # drift left. Invisible hair-thin links keep every box in its own month column.
     # (Plotly places a box in column "number of ribbons you must follow from the left". A box
     # nobody flows into would count as column 0. The 1e-4 wide transparent ribbon below gives
     # it an incoming link from the previous month so it stays in the right column.)
+    n_core = len(src)                                         # the real ribbons (their widths depend on the scale)
     has_incoming = set(dst)                                   # boxes that already have a real incoming ribbon
     for k in range(0 if OFF else 1, K):
         # boxes in the previous column (the Pre box when k == 0 and there is a Pre column)
         prev = ([node_id[("pre",)]] if k == 0
-                else [node_id[(k - 1, lvl)] for lvl in range(6) if (k - 1, lvl) in node_id])
+                else [node_id[(k - 1, lvl)] for lvl in range(n_levels) if (k - 1, lvl) in node_id])
         if not prev:                          # nothing in the month before: this is the first column
             continue
-        for lvl in range(6):
+        for lvl in range(n_levels):
             if (k, lvl) in node_id and node_id[(k, lvl)] not in has_incoming:
                 src.append(prev[0])
                 dst.append(node_id[(k, lvl)])
                 real.append(0)
                 colors.append("rgba(0,0,0,0)")
                 link_kind.append("placeholder")
-                widths = np.append(widths, 1e-4)
+    n_link0 = len(src)                                        # real ribbons + these placeholders
 
     # --- layout: one horizontal band per stage, the same band in every month ---------------
     # THE IDEA: every stage (Subscriber, Lead, ...) owns one horizontal band across all months.
     # Inside a band all boxes of that stage sit on the same bottom edge. The tallest box of a
     # stage sets the band height, and the bands are stacked with BAND_GAP_PX between them.
     # So a Lead box can never be level with a Subscriber box of another month.
-    n_nodes = len(node_labels)                                # number of boxes so far (before helper boxes)
-    # inflow / outflow = total ribbon width entering / leaving each box.
-    inflow = np.zeros(n_nodes)
-    outflow = np.zeros(n_nodes)
-    for j in range(len(src)):
-        outflow[src[j]] += widths[j]
-        inflow[dst[j]] += widths[j]
-    # Plotly draws a box as tall as the larger of its inflow and outflow.
-    val = np.maximum(inflow, outflow)
-    node_level = {idx: key[1] for key, idx in node_id.items() if len(key) == 2}   # month boxes only
-
-    # ky_t = pixels per unit of value, chosen so the single tallest month box is BOX_MAX_PX tall.
-    ky_t = BOX_MAX_PX / max(float(val[x]) for x in node_level)      # pixels per unit of value
-    # band_h[level] = height of that stage's band = height of its tallest box.
-    band_h = {}
-    for x, lvl in node_level.items():
-        band_h[lvl] = max(band_h.get(lvl, 0.0), float(val[x]) * ky_t)
-    # Stack the bands from the top (highest stage) to the bottom (Subscriber).
-    band_top, band_bottom = {}, {}
-    cursor = float(EDGE_PAD_PX)                               # y position (pixels from the top) of the next band
-    for lvl in sorted(band_h, reverse=True):                         # top band first
-        band_top[lvl] = cursor
-        band_bottom[lvl] = cursor + band_h[lvl]
-        cursor += band_h[lvl] + BAND_GAP_PX
-    H_s = cursor - BAND_GAP_PX + EDGE_PAD_PX                         # height of the sankey in pixels
-
-    # col_n[c] = number of boxes in column c; col_S[c] = sum of their values.
-    col_n = Counter(node_col)
-    col_S = defaultdict(float)
-    for x in range(n_nodes):
-        col_S[node_col[x]] += float(val[x])
-    # plotly shrinks the boxes until its tallest month fills the chart. Our bands need more room
-    # than that, so two invisible boxes (first column and the spacer column) make plotly use our pixel scale.
     #
-    # BACKGROUND: Plotly sizes the boxes itself: it finds the column with the largest total
-    # value and scales EVERYTHING so that column exactly fills the chart height:
-    #       plotly_scale = min over columns of (height - 14 * (boxes_in_column - 1)) / column_total
-    # Our banded layout needs more total height than that, so left alone Plotly would draw the
-    # boxes too big and they would overlap. The trick: make a column look bigger to Plotly by
-    # adding an INVISIBLE box with a carefully chosen value D. Then Plotly's scale becomes
-    # exactly ky_t pixels per unit and every box has the planned height.
-    # First make sure the chart is tall enough for every real column at our scale.
-    H_s = max(H_s, max(ky_t * col_S[c] + PAD_PX * col_n[c] for c in col_n) + 1)
+    # The ribbon width scale (log, sqrt or none) changes every box height and so the whole layout. The page lets
+    # the viewer switch the scale, so the layout is worked out here for ALL THREE scales (``layout_for``) and the
+    # page swaps between them. Which ribbons and boxes exist never depends on the scale, only their sizes.
+    n_nodes = len(node_labels)                                # number of boxes so far (before helper boxes)
+    node_level = {idx: key[1] for key, idx in node_id.items() if len(key) == 2}   # month boxes only
     use_dummy = NCOLS >= 2                                    # (a single column needs no trick)
-    D = 0.0
+    col_n = Counter(node_col)                                 # number of boxes in each column
+
+    def layout_for(mode: str) -> dict:
+        """Work out the box heights, positions and chart height for one ribbon width scale.
+
+        Args:
+            mode: ``"log"``, ``"sqrt"`` or ``"none"``.
+
+        Returns:
+            A dict with ``core`` (ribbon widths of the real ribbons and the placeholders), ``D`` (width of the
+            invisible helper ribbon), ``node_y`` (the vertical place of every box, 0..1, helper boxes not
+            included), ``H_s`` (sankey height in pixels), ``domain_top`` and ``chart_h``.
+        """
+        # widths[j] = the drawn width of ribbon j (scaled real count); placeholders are hair thin.
+        core = np.concatenate([ribbon_widths(real[:n_core], mode), np.full(n_link0 - n_core, 1e-4)])
+        # inflow / outflow = total ribbon width entering / leaving each box.
+        inflow = np.zeros(n_nodes)
+        outflow = np.zeros(n_nodes)
+        for j in range(n_link0):
+            outflow[src[j]] += core[j]
+            inflow[dst[j]] += core[j]
+        # Plotly draws a box as tall as the larger of its inflow and outflow.
+        val = np.maximum(inflow, outflow)
+
+        # ky_t = pixels per unit of value, chosen so the single tallest month box is BOX_MAX_PX tall.
+        ky_t = BOX_MAX_PX / max(float(val[x]) for x in node_level)      # pixels per unit of value
+        # band_h[level] = height of that stage's band = height of its tallest box.
+        band_h = {}
+        for x, lvl in node_level.items():
+            band_h[lvl] = max(band_h.get(lvl, 0.0), float(val[x]) * ky_t)
+        # Stack the bands from the top (highest stage) to the bottom (Subscriber).
+        band_top, band_bottom = {}, {}
+        cursor = float(EDGE_PAD_PX)                           # y position (pixels from the top) of the next band
+        for lvl in sorted(band_h, reverse=True):              # top band first
+            band_top[lvl] = cursor
+            band_bottom[lvl] = cursor + band_h[lvl]
+            cursor += band_h[lvl] + BAND_GAP_PX
+        H_s = cursor - BAND_GAP_PX + EDGE_PAD_PX              # height of the sankey in pixels
+
+        # col_S[c] = sum of the box values of column c.
+        col_S = defaultdict(float)
+        for x in range(n_nodes):
+            col_S[node_col[x]] += float(val[x])
+        # plotly shrinks the boxes until its tallest month fills the chart. Our bands need more room
+        # than that, so two invisible boxes (first column and the spacer column) make plotly use our pixel scale.
+        #
+        # BACKGROUND: Plotly sizes the boxes itself: it finds the column with the largest total
+        # value and scales EVERYTHING so that column exactly fills the chart height:
+        #       plotly_scale = min over columns of (height - 14 * (boxes_in_column - 1)) / column_total
+        # Our banded layout needs more total height than that, so left alone Plotly would draw the
+        # boxes too big and they would overlap. The trick: make a column look bigger to Plotly by
+        # adding an INVISIBLE box with a carefully chosen value D. Then Plotly's scale becomes
+        # exactly ky_t pixels per unit and every box has the planned height.
+        # First make sure the chart is tall enough for every real column at our scale.
+        H_s = max(H_s, max(ky_t * col_S[c] + PAD_PX * col_n[c] for c in col_n) + 1)
+        D = 0.0
+        if use_dummy:
+            # D = the value the invisible box needs so that Plotly's scale equals ky_t exactly.
+            D = max(0.0, min((H_s - PAD_PX * col_n[0]) / ky_t - col_S[0], H_s / ky_t))
+
+        # Overall figure geometry (pixels). P_H = the plot area height, CHART_H adds the margins.
+        P_H = int(np.ceil(H_s + HEADER_GAP_PX))               # plot area height
+        # Vertical position: Plotly wants the CENTER of each box (pixels from the top). The
+        # default centre is the middle of the chart (used by the invisible helper boxes).
+        center_px = [H_s / 2] * n_nodes
+        for x, lvl in node_level.items():                     # every box sits on the bottom edge of its band
+            # centre = bottom edge of the band minus half the box's own height
+            center_px[x] = band_bottom[lvl] - float(val[x]) * ky_t / 2
+        if OFF:                                  # the Pre box may overlap: center it on where its ribbons go
+            pre_i = node_id[("pre",)]
+            w_sum = c_sum = 0.0                  # weighted average of the target bands' middles
+            for j in range(n_link0):
+                if src[j] == pre_i and dst[j] in node_level:
+                    _lv = node_level[dst[j]]
+                    w_sum += float(core[j])
+                    c_sum += float(core[j]) * (band_top[_lv] + band_bottom[_lv]) / 2
+            if w_sum:
+                center_px[pre_i] = c_sum / w_sum
+        # Convert pixels to the 0..1 fractions Plotly expects (clamped just inside the edges).
+        return {
+            "core": core, "D": D, "H_s": H_s, "band_n": len(band_h),
+            "node_y": [min(max(c / H_s, 0.001), 0.999) for c in center_px],
+            "domain_top": H_s / P_H,                          # Plotly wants the sankey's height as a FRACTION of the plot area
+            "chart_h": P_H + MARGIN_T + MARGIN_B,
+        }
+
+    SCALE_MODES = ("log", "sqrt", "none")
+    main_mode = cfg.scale if cfg.scale in SCALE_MODES else "none"   # the scale the page opens with
+    layouts = {m: layout_for(m) for m in SCALE_MODES}
+
+    # Add the invisible helper boxes and ribbons (once: they are the same for every scale, only the width D differs).
+    n_thin = 0                                                # hair-thin ribbons after the big helper ribbon
     if use_dummy:
-        # D = the value the invisible box needs so that Plotly's scale equals ky_t exactly.
-        D = max(0.0, min((H_s - PAD_PX * col_n[0]) / ky_t - col_S[0], H_s / ky_t))
         n_real_nodes, n_real_links = n_nodes, len(src)        # remember how many are REAL (before helpers)
         add_node(("dummyA",), "", "rgba(0,0,0,0)", 0, 0)
         add_node(("dummyB",), "", "rgba(0,0,0,0)", NCOLS, 0)         # the spacer column
-        # An invisible ribbon of width D from helper A (first column) to helper B (spacer column).
+        # An invisible ribbon from helper A (first column) to helper B (spacer column); its width D is set per scale.
         src.append(node_id[("dummyA",)])
         dst.append(node_id[("dummyB",)])
         real.append(0)
         colors.append("rgba(0,0,0,0)")
         link_kind.append("placeholder")
-        widths = np.append(widths, D)
         # a hair-thin link from each box in the last month keeps it out of the spacer column
         # (Plotly would otherwise push every box with NO outgoing ribbon - all the boxes of the
         # last month - into the rightmost column, which would then be the spacer column.)
@@ -350,38 +402,34 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
                 real.append(0)
                 colors.append("rgba(0,0,0,0)")
                 link_kind.append("placeholder")
-                widths = np.append(widths, 1e-4)
+                n_thin += 1
         n_nodes = len(node_labels)                            # now includes the two helper boxes
     else:
         n_real_nodes, n_real_links = n_nodes, len(src)
 
-    # Overall figure geometry (pixels). P_H = the plot area height, CHART_H adds the margins.
-    P_H = int(np.ceil(H_s + HEADER_GAP_PX))                          # plot area height
-    CHART_H = P_H + MARGIN_T + MARGIN_B
-    # Plotly wants the sankey's height as a FRACTION of the plot area (0..1).
-    DOMAIN_TOP = H_s / P_H                                           # sankey fills the lower part
+    def full_widths(lay: dict) -> np.ndarray:
+        """All ribbon widths of one scale: the real ones, the placeholders, the big helper ribbon, the thin ones."""
+        if not use_dummy:
+            return lay["core"]
+        return np.concatenate([lay["core"], [lay["D"]], np.full(n_thin, 1e-4)])
 
-    # Horizontal position of every box = the position of its column.
+    # What the page needs to switch the scale: per scale the ribbon widths, the box positions (the two helper
+    # boxes sit in the middle), the sankey's share of the plot height and the chart height in pixels.
+    scale_packs = {
+        m: {"values": [float(w) for w in full_widths(lay)],
+            "nodeY": lay["node_y"] + [0.5] * (n_nodes - n_real_nodes),
+            "domainTop": lay["domain_top"], "height": lay["chart_h"]}
+        for m, lay in layouts.items()
+    }
+    # Horizontal position of every box = the position of its column (the same for every scale).
     node_x = [float(xs_col[node_col[x]]) for x in range(n_nodes)]
-    # Vertical position: Plotly wants the CENTER of each box (pixels from the top). The
-    # default centre is the middle of the chart (used by the invisible helper boxes).
-    center_px = [H_s / 2] * n_nodes
-    for x, lvl in node_level.items():                        # every box sits on the bottom edge of its band
-        # centre = bottom edge of the band minus half the box's own height
-        center_px[x] = band_bottom[lvl] - float(val[x]) * ky_t / 2
-    if OFF:                                  # the Pre box may overlap: center it on where its ribbons go
-        pre_i = node_id[("pre",)]
-        w_sum = c_sum = 0.0                  # weighted average of the target bands' middles
-        for j in range(n_real_links):
-            if src[j] == pre_i and dst[j] in node_level:
-                _lv = node_level[dst[j]]
-                w_sum += float(widths[j])
-                c_sum += float(widths[j]) * (band_top[_lv] + band_bottom[_lv]) / 2
-        if w_sum:
-            center_px[pre_i] = c_sum / w_sum
-    # Convert pixels to the 0..1 fractions Plotly expects (clamped just inside the edges).
-    node_y = [min(max(c / H_s, 0.001), 0.999) for c in center_px]
-    print(f"      Layout: {len(band_h)} stage bands, chart height {CHART_H:,}px (the chart box scrolls up and down)")
+    # The scale the page opens with is the one drawn by step 6.
+    lay_main = layouts[main_mode]
+    widths = full_widths(lay_main)
+    node_y = scale_packs[main_mode]["nodeY"]
+    DOMAIN_TOP = lay_main["domain_top"]
+    CHART_H = lay_main["chart_h"]
+    print(f"      Layout: {lay_main['band_n']} stage bands, chart height {CHART_H:,}px (the chart box scrolls up and down)")
 
     print(f"      {n_nodes:,} nodes, {len(src):,} ribbons; "
           f"real counts {min(r for r in real if r):,} to {max(real):,}")
@@ -397,7 +445,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         ever_first=ever_first, hover=hover, n_real_links=n_real_links,
         n_real_nodes=n_real_nodes, node_colors=node_colors, node_id=node_id,
         node_labels=node_labels, node_x=node_x, node_y=node_y,
-        src=src, use_dummy=use_dummy, widths=widths,
+        src=src, use_dummy=use_dummy, widths=widths, scale_packs=scale_packs, scale_mode=main_mode,
         xs_col=xs_col, entry_days=entry_days, month_end_days=month_end_days, via=via,
         month_start_days=month_start_days,
     )
@@ -429,13 +477,23 @@ def step6_draw_chart(ctx: Context) -> None:
     # Hand everything built in step 5 to Plotly. arrangement="fixed" tells Plotly to use OUR
     # x/y positions for the boxes instead of choosing its own.
     print("[6/7] Drawing ...")
+    # Optional hover text for each stage box (STAGE_HOVER in settings.py), wrapped with <br> so Plotly shows several short lines.
+    # Boxes that are not month boxes (the Pre box, helper boxes) get no extra text.
+    import textwrap
+
+    from .settings import STAGE_HOVER
+    node_tip = [""] * len(node_labels)
+    for key_, idx_ in ctx.node_id.items():
+        if len(key_) == 2 and isinstance(key_[0], int) and 0 <= key_[1] < len(STAGE_HOVER) and idx_ < len(node_tip):
+            node_tip[idx_] = "<br>".join(textwrap.wrap(STAGE_HOVER[key_[1]], 55))
     fig = go.Figure(go.Sankey(
         arrangement="fixed",
         # The boxes: label text, fill color and our own x/y position for each one.
         node=dict(label=node_labels, color=node_colors, x=node_x, y=node_y,
                   pad=PAD_PX, thickness=BOX_WIDTH_PX,
                   line=dict(color="#222", width=0.5),
-                  hovertemplate="%{label}<extra></extra>"),
+                  customdata=node_tip,
+                  hovertemplate="%{label}<br>%{customdata}<extra></extra>" if any(node_tip) else "%{label}<extra></extra>"),
         # The part of the figure the chart may use (the top is left free for the month headers).
         domain=dict(x=[0, 1], y=[0, DOMAIN_TOP]),
         # The ribbons: from box number src to box number dst; the drawn width is the scaled value,
@@ -486,7 +544,10 @@ def step6_draw_chart(ctx: Context) -> None:
                            text=f"+{n_new:,} new<br>{total - n_new:,} {CARRIED_LABEL}<br>{total:,} total")
         # the month name again at the bottom of the chart (name only, without the counts above)
         fig.add_annotation(x=float(xs_col[k + OFF]), y=0, xref="paper", yref="paper", xanchor="center", yanchor="top", yshift=-8,
-                           showarrow=False, align="center", text=f"<b>{col_labels[k]}</b>")
+                           showarrow=False, align="center",
+                           text=f"<b>{col_labels[k]}</b>" + "".join(
+                               f'<br><span style="color:#B5460F">{d.month}/{d.day}: {txt}</span>'
+                               for d, txt in MARKED_DATES if d.strftime("%b %Y") == col_labels[k]))
         # dotted vertical guide line through the month column
         fig.add_shape(type="line", xref="paper", yref="paper", layer="below",
                       x0=float(xs_col[k + OFF]), x1=float(xs_col[k + OFF]), y0=0, y1=0.97,

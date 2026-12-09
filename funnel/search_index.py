@@ -347,6 +347,8 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
         # "<month>_<level>" -> Plotly box number: lets the page find a company's boxes
         "nodes": {f"{key[0]}_{key[1]}": idx for key, idx in node_id.items() if len(key) == 2},
         "linkColors": colors,                                          # original ribbon colors (restored on Clear)
+        "scales": ctx.scale_packs,                                     # per ribbon scale: widths, box positions, chart height
+        "scale": ctx.scale_mode,                                       # the scale the page opens with
         "pre": node_id[("pre",)] if OFF else -1,                       # box number of the Pre box (-1 = none)
         "hubspotBase": _hs_base,
         # first and last day of each month column (days since 1970-01-01), for the popup's "new this month" mark
