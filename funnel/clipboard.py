@@ -22,8 +22,10 @@ def copy_to_clipboard(text: str, tk_root=None) -> bool:
     """
     commands: list[tuple[list[str], bytes]] = []
     if sys.platform.startswith("win"):
-        commands.append((["clip"], text.encode("utf-16-le")))       # clip reads UTF-16 when it starts with a byte order mark
-        commands[-1] = (commands[-1][0], b"\xff\xfe" + commands[-1][1])
+        if text.isascii():                                          # plain bytes: clip would copy a byte order mark as a real character
+            commands.append((["clip"], text.encode("ascii")))
+        else:
+            commands.append((["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"], text.encode("utf-8")))
     elif sys.platform == "darwin":
         commands.append((["pbcopy"], text.encode("utf-8")))
     else:
