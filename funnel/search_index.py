@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .context import Context
+from .dealflow import NOW_DEAL_LEVELS, NOW_DEAL_NAMES, deal_page_data, now_levels
 from .journeys import random_kind
 from .sankey import WIDE_CHART_PX
 from .settings import (
@@ -276,7 +277,11 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
     #   17 1 if "Random qualified lead" (in MQL or SQL now, and was a Subscriber or Lead before)
     # snap_strings[r]: one character per month for charted company r ("-" = did not exist yet, otherwise the level
     # 0..6), made for all companies at once from a small lookup table.
-    snap_strings = ["".join(row) for row in np.array(["-"] + [str(n) for n in range(len(labels))])[snap - NONE].tolist()]
+    # One character per month: "-" = not created yet, otherwise chr(48 + level id) ("0".."6" for the lifecycle stages, then
+    # ":" and up for the deal stages of the open chart); the page turns it back with charCodeAt(0) - 48.
+    snap_strings = ["".join(row) for row in np.array(["-"] + [chr(48 + n) for n in range(len(labels))])[snap - NONE].tolist()]
+    deal_data, row_deals = deal_page_data(ctx)                # the deal flow (None without a deals export)
+    now_level = now_levels(ctx)                               # the "Now ..." group of every company (see dealflow.now_levels)
     rows = []
     for i in range(len(df)):                                  # one row per company, in CSV order
         created = pd.Timestamp(created_list[i])
@@ -308,8 +313,9 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
                      stage_since, since_is_backfill, is_success,
                      ever_first[keep_row[i]] if i in keep_row else [],
                      details_for_row(i), logo_token(logo_all[i]) if logo_all else "",
-                     entry_days[keep_row[i]] if i in keep_row else [], cur_list[i],
-                     via[keep_row[i]] if i in keep_row else [], is_qualified])
+                     entry_days[keep_row[i]] if i in keep_row else [], now_level.get(i, cur_list[i]),
+                     via[keep_row[i]] if i in keep_row else [], is_qualified,
+                     row_deals.get(i, [])])
     print(f"      {n_success:,} companies match the Random success button "
           f"(created before {cfg.random_before}, now {labels[OPP_LEVEL]} or {labels[OPP_LEVEL + 1]}, started below "
           f"{labels[MQL_LEVEL]}, and passed through {labels[MQL_LEVEL]} or {labels[SQL_LEVEL]})")
@@ -334,11 +340,16 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
         "stages": labels,                                              # stage names for the path text and popups
         "copyNames": copy_names,                                       # names the Copy funnel button writes ("" = not copied)
         # the order of the popup's "Show only" check boxes (levels), and the level of the Other box (unticked at first)
-        "nowOrder": [BUCKET_KEYS.index(key) for key in ("OPP", "CUSTOMER", "SQL", "MQL", "LEAD", "SUBSCRIBER", "OTHER")],
+        "nowOrder": ([BUCKET_KEYS.index("CUSTOMER")] + NOW_DEAL_LEVELS + [BUCKET_KEYS.index("OPP")]
+                     + [BUCKET_KEYS.index(key) for key in ("SQL", "MQL", "LEAD", "SUBSCRIBER", "OTHER")]
+                     ) if ctx.deals is not None else
+                    [BUCKET_KEYS.index(key) for key in ("OPP", "CUSTOMER", "SQL", "MQL", "LEAD", "SUBSCRIBER", "OTHER")],
+        "nowNames": NOW_DEAL_NAMES if ctx.deals is not None else {},
         "otherLevel": OTHER_LEVEL,
         # the "Hide skipped stages" option hides ribbons from the first stage or Lead straight to Opp or Customer
         "skipFrom": [BUCKET_KEYS.index("SUBSCRIBER"), BUCKET_KEYS.index("LEAD")],
-        "skipTo": [BUCKET_KEYS.index("OPP"), BUCKET_KEYS.index("CUSTOMER")],
+        "skipTo": [BUCKET_KEYS.index("OPP"), BUCKET_KEYS.index("CUSTOMER")]
+                  + ([s["id"] for s in ctx.deals.stages] if ctx.deals_open else []),
         # the chart's width rule, so the date range drop-down can size the chart for fewer months
         "minColPx": MIN_COL_PX,
         "wideAtPx": WIDE_CHART_PX,
@@ -347,16 +358,20 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
         # "<month>_<level>" -> Plotly box number: lets the page find a company's boxes
         "nodes": {f"{key[0]}_{key[1]}": idx for key, idx in node_id.items() if len(key) == 2},
         "linkColors": colors,                                          # original ribbon colors (restored on Clear)
+        "lay": ctx.lay_meta,                                           # to lay the boxes out again in the page
         "scales": ctx.scale_packs,                                     # per ribbon scale: widths, box positions, chart height
         "scale": ctx.open_scale,                                       # the scale the page opens with (may be fit)
         "fit": ctx.fit_packs,                                          # the layouts the fit scale chooses from
         # which Show/Hide combination this chart was built for (see variants.py) and which choices make a difference
+        "rank": ctx.rank or list(range(len(labels))),                  # vertical rank of every level id
         "variant": {"only": (ctx.variant or {}).get("only") or "",
+                    "dealsOpen": 1 if ctx.deals_open else 0,
                     "hidePre": 1 if (ctx.variant or {}).get("hide_pre") else 0,
                     "hideOther": 1 if (ctx.variant or {}).get("hide_other") else 0,
-                    "showExcluded": 1 if (ctx.variant or {}).get("show_excluded") else 0},
+                    "showExcluded": 1 if (ctx.variant or {}).get("show_excluded") else 0,
+                    "orphans": 1 if (ctx.variant or {}).get("orphans") else 0},
         "variantDims": ctx.variant_dims or {"pre": False, "other": False, "excluded": False, "success": False,
-                                            "qualified": False},
+                                            "qualified": False, "deals": False},
         "nExcluded": int(ctx.n_excluded_default or 0),
         "pre": node_id[("pre",)] if OFF else -1,                       # box number of the Pre box (-1 = none)
         "hubspotBase": _hs_base,
@@ -380,6 +395,8 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
         "links": [[int(src[_j]), int(ctx.dst[_j])] for _j in range(n_real_links)],
         "rows": rows,
     }
+    if deal_data is not None:
+        page_data["deal"] = deal_data
     # json.dumps writes the data as text. "</" is escaped so the text can never accidentally
     # close the <script> tag it is placed in.
     data_json = json.dumps(page_data).replace("</", "<\\/")
