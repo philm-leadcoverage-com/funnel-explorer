@@ -23,6 +23,7 @@ from .settings import (
     PRE_BUCKET_MIN_STAGE,
     SQL,
     SUBSCRIBER,
+    pattern_columns,
 )
 from .stages import build_vocabulary, classify_names, normalize, own_first_name
 
@@ -52,6 +53,7 @@ def columns_to_read(header: list[str]) -> list[str]:
     wanted = set(REQUIRED) | {"Date entered current stage"}
     wanted |= {c for c in header if STAGE_DATE_COLUMN.match(c)}
     names = [name for line in DETAIL_LINES for name in line]
+    names += pattern_columns(header, names)
     if LOGO_URL_COLUMN.strip():
         names.append(LOGO_URL_COLUMN)
     wanted |= {lookup[n.strip().lower()] for n in names if n.strip().lower() in lookup}

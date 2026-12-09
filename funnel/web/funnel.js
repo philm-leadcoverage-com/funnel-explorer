@@ -794,7 +794,7 @@ window.__fs = function (DATA) {
       if (!d || d.index === undefined || els[n].style.display === "none") continue;   // helpers and hidden months
       var rect = els[n].querySelector(".node-rect") || els[n];
       var b = rect.getBoundingClientRect();
-      out[d.index] = { l: (b.left - wr.left) / zm, r: (b.right - wr.left) / zm, t: (b.top - wr.top) / zm,
+      out[d.index] = { i: d.index, l: (b.left - wr.left) / zm, r: (b.right - wr.left) / zm, t: (b.top - wr.top) / zm,
                        h: Math.max(b.height / zm, 5), y: ((b.top + b.bottom) / 2 - wr.top) / zm };
     }
     return out;
@@ -866,6 +866,45 @@ window.__fs = function (DATA) {
         if (t.length > 1) tealLines.push(t);
       });
     }
+    // A "----//----" break where a line skips a stage: when the journey goes from one box to a box that is further up than the
+    // next stage (Lead straight to SQL, say), a small gap with two slanted bars is drawn in the middle of that stretch, in the
+    // colour of the stage that was skipped (the first skipped one, when it skipped several).
+    function skipColor(a, b) {
+      var ka = idxKey[a.i], kb = idxKey[b.i];
+      if (!ka || !kb || LVL[ka[1]] || LVL[kb[1]]) return null;
+      captureNodes();
+      if (!nodeColor0) return null;
+      var rk = function (l) { return RK && RK[l] !== undefined ? RK[l] : l; }, ra = rk(ka[1]), rb = rk(kb[1]), best = null, bestR = 1e9;
+      if (rb - ra < 2) return null;
+      for (var l in STAGE) {
+        var lv = +l, r = rk(lv);
+        if (LVL[lv] || lv === DATA.otherLevel || !(r > ra && r < rb) || r >= bestR) continue;
+        var ix = DATA.nodes[kb[0] + "_" + lv];
+        if (ix === undefined) ix = DATA.nodes[ka[0] + "_" + lv];
+        if (ix === undefined || !nodeColor0[ix]) continue;
+        best = nodeColor0[ix]; bestR = r;
+      }
+      return best;
+    }
+    /** The middle of the S-shaped curve (or straight line) between two boxes, with the direction of the line there. */
+    function midOf(a, b) {
+      if (toRight(a, b)) return { x: (a.r + b.l) / 2, y: (a.y + b.y) / 2, tx: b.l - a.r, ty: 2 * (b.y - a.y) };   // the slope of the S-curve at its middle
+      return { x: ((a.l + a.r) + (b.l + b.r)) / 4, y: (a.y + b.y) / 2, tx: (b.l + b.r - a.l - a.r) / 2, ty: b.y - a.y };
+    }
+    /** Draw the break: a gap cut in the line (page colour), then two slanted bars ("//") in the skipped stage's colour. */
+    function drawBreak(m, col, wide) {
+      var len = Math.sqrt(m.tx * m.tx + m.ty * m.ty) || 1, ux = m.tx / len, uy = m.ty / len;     // along the line
+      var ang = Math.PI / 3, cs = Math.cos(ang), sn = Math.sin(ang);
+      var sx = ux * cs - uy * sn, sy = ux * sn + uy * cs;                                         // the slash: the line turned by 60 degrees
+      var cut = dark ? "#12161d" : "#fff";
+      svg.appendChild(mk("path", { d: "M" + (m.x - ux * 8) + "," + (m.y - uy * 8) + " L" + (m.x + ux * 8) + "," + (m.y + uy * 8),
+                                   stroke: cut, "stroke-width": wide + 4, "stroke-linecap": "butt", "data-halo": "1" }));
+      [-5, 5].forEach(function (o) {
+        var cx = m.x + ux * o, cy = m.y + uy * o;
+        svg.appendChild(mk("path", { d: "M" + (cx - sx * 11) + "," + (cy - sy * 11) + " L" + (cx + sx * 11) + "," + (cy + sy * 11),
+                                     stroke: col, "stroke-width": 3.5, "stroke-linecap": "round" }));
+      });
+    }
     // From each box to the next: a smooth S-shaped curve when the next box is in a later column, or a straight line
     // from centre to centre when it is in the SAME column (a stage passed through that month). Short stubs join the
     // curves to the straight lines inside a box. Each line is drawn twice: a white underlay and the colored line.
@@ -906,6 +945,16 @@ window.__fs = function (DATA) {
     lines.forEach(function (dstr) {
       svg.appendChild(mk("path", { d: dstr, fill: "none", stroke: halo, "stroke-width": 8, "stroke-opacity": 0.9, "data-halo": "1" }));
       svg.appendChild(mk("path", { d: dstr, fill: "none", stroke: HI, "stroke-width": 4 }));
+    });
+    for (var sp = 0; sp + 1 < pts.length; sp++) {
+      var sc = skipColor(pts[sp], pts[sp + 1]);
+      if (sc) drawBreak(midOf(pts[sp], pts[sp + 1]), sc, 8);
+    }
+    tealLines.forEach(function (t) {
+      for (var tp = 0; tp + 1 < t.length; tp++) {
+        var tc = skipColor(t[tp], t[tp + 1]);
+        if (tc) drawBreak(midOf(t[tp], t[tp + 1]), tc, 7);
+      }
     });
     // A pink outline (with a white halo) around every box on the journey.
     pts.forEach(function (b) {
@@ -1539,13 +1588,27 @@ window.__fs = function (DATA) {
   var snapBusy = false;                      // true while a picture is being made (ignores double clicks)
 
   /**
-   * Show a short status message next to the camera button.
+   * Show a toast: a short message that slides in at the bottom of the window and goes away by itself.
+   * Every export (copy, CSV, TXT, MD, image) ends with one, for success and for failure.
    * @param {string} text The message.
-   * @param {number} [ms] Clear it again after this many milliseconds (omit to keep it).
+   * @param {string} [kind] "ok" (green), "err" (red) or "info" (plain, the default).
+   * @param {number} [ms] Hide it after this many milliseconds (default 4 s, errors 9 s; 0 keeps it until the next toast).
    */
-  function snapSay(text, ms) {
-    snapMsg.textContent = text;
-    if (ms) setTimeout(function () { if (snapMsg.textContent === text) snapMsg.textContent = ""; }, ms);
+  var toastBox = null, toastTimer = 0;
+  function toast(text, kind, ms) {
+    if (!toastBox) {
+      toastBox = el("div", "", "");
+      toastBox.id = "toast";
+      toastBox.setAttribute("role", "status");
+      toastBox.setAttribute("aria-live", "polite");
+      toastBox.addEventListener("click", function () { toastBox.className = ""; });      // a click dismisses it
+      document.body.appendChild(toastBox);
+    }
+    clearTimeout(toastTimer);
+    toastBox.textContent = text;
+    toastBox.className = "show " + (kind || "info");
+    if (ms === undefined) ms = kind === "err" ? 9000 : 4000;
+    if (ms) toastTimer = setTimeout(function () { toastBox.className = ""; }, ms);
   }
 
   /**
@@ -1992,20 +2055,22 @@ window.__fs = function (DATA) {
       var fileName = snapshotName(asPng ? "png" : "svg");
       var handle = null;
       // Ask WHERE to save first, while the click is still fresh: browsers only allow the
-      // save window straight after a click.
+      // save window straight after a click. It opens in the Downloads folder (Chrome and Edge; Firefox has no such window and
+      // saves to the folder set in its own download settings).
       if (window.showSaveFilePicker) {
         try {
           handle = await window.showSaveFilePicker({
+            startIn: "downloads",
             suggestedName: fileName,
             types: [asPng ? { description: "PNG image", accept: { "image/png": [".png"] } }
                           : { description: "SVG image", accept: { "image/svg+xml": [".svg"] } }]
           });
         } catch (e) {
-          if (e && e.name === "AbortError") { snapBusy = false; return; }   // Cancel was pressed: do nothing
+          if (e && e.name === "AbortError") { snapBusy = false; toast("Image export cancelled.", "info"); return; }   // Cancel was pressed
           handle = null;                                                    // any other problem: fall back to a normal download
         }
       }
-      snapSay("Creating the picture ...");
+      toast("Creating the picture ...", "info", 0);
       draw();                                      // make sure the highlight matches what is on screen
       var blob;
       if (asPng) {
@@ -2033,13 +2098,13 @@ window.__fs = function (DATA) {
         setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
       }
       if (asPng) {
-        snapSay("Picture saved.", 4000);
+        toast("Image saved: " + (handle && handle.name ? handle.name : fileName), "ok");
       } else {
-        snapSay("Saved as an SVG picture (open it in a browser) because your browser's privacy protection blocks PNG " +
-                "images. If Firefox asks about canvas data, choose Allow and click the camera again, or use Chrome or Edge.", 20000);
+        toast("Saved as an SVG picture (open it in a browser) because your browser's privacy protection blocks PNG " +
+              "images. If Firefox asks about canvas data, choose Allow and export the image again, or use Chrome or Edge.", "ok", 20000);
       }
     } catch (e) {
-      snapSay("Could not save the picture: " + (e && e.message ? e.message : e), 12000);
+      toast("Image export failed: " + (e && e.message ? e.message : e), "err");
     }
     snapBusy = false;
     refit();                                           // the window may have changed while the picture was made
@@ -2327,6 +2392,7 @@ window.__fs = function (DATA) {
             var at = itemButtons().indexOf(b);
             it.run();
             render();
+            self.refresh();                                 // the button's own text and highlight follow every change
             var again = itemButtons();
             if (again[at]) again[at].focus();
           } else {
@@ -3546,7 +3612,7 @@ window.__fs = function (DATA) {
 
   // ---- The Export menu: choose a FORMAT (clipboard, CSV, TXT, MD, image) and WHAT (the funnel numbers, or the detailed list of
   // companies), then press Export. Nothing is exported until Export is pressed. ----
-  var expFormat = "clip", expWhat = "funnel", expPipes = {}, expMsg = "";
+  var expFormat = "clip", expWhat = "funnel", expPipes = {};
   var FORMATS = [["clip", "Copy to Clipboard", "Copy as text"], ["csv", "CSV", "A .csv file, one company per line"], ["txt", "TXT", "A .txt file with the same text as the clipboard"],
                  ["md", "MD", "A .md file with a table"], ["img", "Image", "A picture of the page, the same as the old camera button"]];
   var WHATS = [["funnel", "Funnel", "The funnel numbers month by month"],
@@ -3572,10 +3638,12 @@ window.__fs = function (DATA) {
     if (lo > hi) { cpMsg.textContent = "The first month is after the last month."; return; }
     cpMsg.textContent = "";
     copyNow = { id: "custom", text: rangeText(lo, hi), lo: lo, hi: hi };
+    copyMenu.render();                                          // the ticks move to "Custom months" at once
     copyMenu.refresh();
   }
   cpApply.addEventListener("click", copyCustom);
   [cpFrom, cpTo].forEach(function (inp) {
+    inp.addEventListener("change", copyCustom);                 // a changed month applies at once, no need to press the button
     inp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); copyCustom(); } });
   });
 
@@ -3685,12 +3753,6 @@ window.__fs = function (DATA) {
     }).join("\n\n");
   }
 
-  /** Flash a message on the Export button. */
-  function exportSay(text) {
-    expMsg = text; copyMenu.refresh();
-    setTimeout(function () { expMsg = ""; copyMenu.refresh(); }, 2200);
-  }
-
   /** Do the export the menu is set to. */
   function doExport() {
     if (expFormat === "img") { takeSnapshot(); return; }
@@ -3704,19 +3766,31 @@ window.__fs = function (DATA) {
       count = only.filter(Boolean).length + (only.filter(Boolean).length === 1 ? " month" : " months");
     } else {
       var list = detailedList(expWhat);
-      if (!list.length) { exportSay("No matching companies"); return; }
+      if (!list.length) { toast("Nothing to export: no company matches that choice with these Show/Hide settings.", "err"); return; }
       if (expFormat === "csv" || expFormat === "md") table = detailedTable(list); else text = detailedText(list);
       count = list.length + (list.length === 1 ? " company" : " companies");
     }
-    if (expFormat === "clip") { toClipboard(text, function (ok) { exportSay(ok ? "Copied " + count : "Copy failed"); }); return; }
-    if (expFormat === "csv") { saveText(toCSV(table.headers, table.body), "csv", "text/csv"); exportSay("Saved " + count + " (CSV)"); return; }
-    if (expFormat === "md") { saveText(toMD(table.headers, table.body), "md", "text/markdown"); exportSay("Saved " + count + " (MD)"); return; }
-    saveText(text, "txt", "text/plain"); exportSay("Saved " + count + " (TXT)");
+    if (expFormat === "clip") {
+      toClipboard(text, function (ok) {
+        if (ok) toast("Copied " + count + " to the clipboard.", "ok");
+        else toast("Copy failed: the browser blocked access to the clipboard. Use TXT instead.", "err");
+      });
+      return;
+    }
+    try {
+      var name;
+      if (expFormat === "csv") name = saveText(toCSV(table.headers, table.body), "csv", "text/csv");
+      else if (expFormat === "md") name = saveText(toMD(table.headers, table.body), "md", "text/markdown");
+      else name = saveText(text, "txt", "text/plain");
+      toast("Saved " + count + " as " + name + " (your browser's download folder).", "ok");
+    } catch (e) {
+      toast("Export failed: " + (e && e.message ? e.message : e), "err");
+    }
   }
 
   var copyMenu = makeMenu(document.getElementById("copymenu"), {
     icon: "copy",
-    face: function () { return expMsg || "Export"; },
+    face: function () { return "Export"; },
     title: function () { return "Export: choose a format and what to export, then press the Export button at the bottom of the list"; },
     items: function () {
       var list = [{ node: el("div", "ddcusthead", "Format") }];

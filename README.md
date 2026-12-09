@@ -264,6 +264,10 @@ The panel under the search box shows, from left to right and top to bottom:
     together) and never start a new line: a line breaks only BETWEEN whole pairs, when the next pair
     no longer fits, and the pairs otherwise run along to the margin; a single pair that is longer
     than a whole line wraps inside itself.
+    Two more kinds of field are added after the groups. "Marketing Sourced" and "Marketing Influenced" are in DETAIL_LINES.
+    Every column whose name matches a pattern in DETAIL_PATTERNS (funnel/settings.py) is added too, on companies AND deals:
+    "Roll up", "Rollup", "Roll-up" or "Roll_up" anywhere in the name (for example "Rollup of Deal Amount"), and the
+    Marketing Sourced / Marketing Influenced names on a deals export. Add a pattern there to pick up another family of fields.
 The company logo is loaded from its web address when you look at the page, so the viewer needs
 internet for it. If the address does not load, the logo's place simply stays blank. The agency logo is
 different: the script downloads it ONCE when it runs and builds it into the page, so it always
@@ -329,6 +333,11 @@ by default that is only the newest month on the chart ("Current month"). The arr
 the same presets as the Dates menu (Last 7 days ... Last year, each with its month count, a month counts when any
 part of it overlaps the period) and a Custom range. Choosing one copies at once and keeps the choice on the button.
 It is separate from the Dates menu and follows the Show/Hide company flags.
+Every choice in the Export menu (format, content, pipelines, months, even a changed custom month) takes effect at once and the
+button shows it. The Export button (and Image) ends with a TOAST at the bottom of the window: green when it worked (what was
+copied or saved and the file name), red when it failed or there was nothing to export. A click on a toast closes it. Chrome and
+Edge open the Save window in the Downloads folder for Image; files from CSV, TXT and MD go to the browser's download folder
+(Downloads unless you changed it). Firefox has no Save window, so it uses its own download setting.
 
 THE HELP / INFO WINDOW has one collapsible heading per function (all closed when it opens), with Open all and
 Close all buttons. It is plain HTML <details> elements in funnel/web/page.html.
@@ -532,7 +541,16 @@ RUNNING IT, FOLDERS AND THE PROGRESS WINDOW
   When you press Run in the setup window the page password is copied to the clipboard (it is never printed), so you can
   paste it straight into the page. A progress window then opens with two bars (overall and current stage) and a small
   terminal with the program's messages. It closes by itself when the page is ready and stays open if there is an error.
+  The overall bar counts every part of the work (loading, each chart version, the assets folder, index.html, opening the
+  browser) and shows two decimals; it stays just under 100% until the page has been written AND opened in the browser.
+  The stage bar shows its own percentage as a number, like the overall bar.
   Use --no-progress (or SHOW_PROGRESS = False in funnel/settings.py) to run without it. Runs with --no-dialog never open it.
+
+THE "//" BREAK ON A JOURNEY LINE
+--------------------------------
+When a selected company's pink line (or a teal deal line) jumps over a stage, for example from Lead straight to SQL, a small gap
+with two slanted bars is drawn in the middle of that stretch. The bars take the colour of the stage that was skipped (MQL
+purple in that example; the first one when several were skipped). Only the lifecycle stages count; deal pipeline stages do not.
 
 DEALS (optional)
 ----------------

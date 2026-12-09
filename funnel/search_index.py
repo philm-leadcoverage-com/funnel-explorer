@@ -23,6 +23,7 @@ from .settings import (
     LOGO_URL_COLUMN,
     MIN_COL_PX,
     PICTURE_SCALE,
+    pattern_columns,
 )
 
 # "0", "0.0", "0.00", "-0" ... : a number that is zero
@@ -152,6 +153,13 @@ def _static_part(ctx: Context) -> dict:
             detail_columns.append(_col)
         if _group:
             detail_groups.append(_group)
+    _found = []                                           # roll-up and marketing fields found by pattern (settings.DETAIL_PATTERNS)
+    for _col in pattern_columns(df.columns, detail_labels):
+        _found.append(len(detail_labels))
+        detail_labels.append(str(_col).strip())
+        detail_columns.append(_col)
+    if _found:
+        detail_groups.append(_found)
 
 
     detail_values = [clean_detail_column(df[_c]) for _c in detail_columns]   # one list of display text per field
@@ -209,7 +217,7 @@ def _static_part(ctx: Context) -> dict:
 
     # Tell the user what was found: how many of the wanted detail columns exist, and which do not.
     _n_wanted = sum(len(_l) for _l in DETAIL_LINES)
-    print(f"      Details: {len(detail_labels)} of {_n_wanted} wanted columns are in the export")
+    print(f"      Details: {len(detail_labels)} columns are in the export ({_n_wanted} named in settings, plus {len(_found)} roll-up/marketing found by pattern)")
     if detail_missing:
         print(f"      Not in this export (skipped): {', '.join(detail_missing)}")
     if LOGO_URL_COLUMN.strip():                           # logos were asked for

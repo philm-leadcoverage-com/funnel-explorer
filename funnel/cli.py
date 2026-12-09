@@ -75,17 +75,18 @@ def _build(ctx: Context) -> int:
     try:
         tracker.begin("[1/7] Loading the export")
         step1_load_and_check_export(ctx)                 # read the CSV, check it, find the stage columns
-        tracker.finish_unit()
+        tracker.finish_unit(progress.LOAD_UNITS)
         # Steps 2 to 7 run once for every combination of the Show/Hide choices that change the company list (Other,
         # Pre-LeadCoverage, Excluded): the page swaps between the finished charts. The default one comes first.
         ctx.variants = build_variants(ctx)
         default = next(iter(ctx.variants.values()))
         for field in ("data_json", "plot_html", "fig", "CHART_W", "n_excluded"):
             setattr(ctx, field, getattr(default, field))
-        tracker.begin("Writing the page and its files")
+        tracker.begin("Writing the assets folder (code, styles, Plotly)")
         write_assets_folder(ctx)                         # assets/: code, styles and Plotly
-        build_page_and_write_files(ctx)                  # index.html (encrypted when a password is set)
-        tracker.finish_unit()
+        tracker.advance(progress.ASSETS_UNITS, 1.0)
+        build_page_and_write_files(ctx)                  # index.html (encrypted when a password is set), then opens it
+        tracker.finish()                                 # 100% only now: the page is written AND opened
         return 0                                         # success
     except FileNotFoundError as err:
         print(f"File not found: {err.filename or err}")

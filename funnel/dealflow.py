@@ -26,7 +26,7 @@ import pandas as pd
 
 from .context import Context
 from .journeys import _temporary_rows
-from .settings import OPEN_STRIP_PX
+from .settings import OPEN_STRIP_PX, pattern_columns
 
 
 def deal_kind_by_level(deals) -> dict:
@@ -450,7 +450,11 @@ def deal_page_data(ctx: Context) -> tuple[dict | None, dict]:
         wanted = {"Record ID", "Deal Name", "Amount", "Deal owner", "Number of Sales Activities", "Next Activity Date",
                   "Next Meeting Start Time", *DEAL_DETAIL_FIELDS}
         cache["cols"] = {c: d[c].tolist() for c in wanted if c in d.columns}
+        extras = pattern_columns(d.columns, DEAL_DETAIL_FIELDS)        # roll-up and marketing fields (settings.DETAIL_PATTERNS)
+        cache["extra"] = extras
+        cache["cols"].update({c: d[c].tolist() for c in extras})
     cols = cache["cols"]
+    detail_names = [*DEAL_DETAIL_FIELDS, *cache["extra"]]
 
     def static_record(j: int) -> tuple[list, list]:
         """The first part (fields 0 to 10) and the last part (fields 12 to 14) of deal j's record; the middle one is its position row."""
@@ -475,7 +479,7 @@ def deal_page_data(ctx: Context) -> tuple[dict | None, dict]:
                 future = future or (not pd.isna(t) and pd.Timestamp(t) >= now)
             quiet = 0 if (sales or future) else 1
         extra = []
-        for name in DEAL_DETAIL_FIELDS:
+        for name in detail_names:
             if name in cols and _clean(cols[name][j]):
                 extra += [name, _clean(cols[name][j])]
         head = [cols["Record ID"][j], cols["Deal Name"][j].strip(), deals.company_row[j], pipe, cur,

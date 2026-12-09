@@ -46,13 +46,19 @@ def random_kind(ctx: Context, i: int) -> str:
     cache = ctx.kind_cache
     if cache is not None and i in cache:
         return cache[i]
-    keys = ctx.BUCKET_KEYS
-    sub, lead, mql, sql, opp = (keys.index(k) for k in ("SUBSCRIBER", "LEAD", "MQL", "SQL", "OPP"))
-    other = ctx.OTHER_LEVEL
+    # The same for every company, so worked out once per run (this function is called for every company).
+    consts = ctx.row_cache.get("kind_consts") if ctx.row_cache is not None else None
+    if consts is None:
+        keys = ctx.BUCKET_KEYS
+        consts = (tuple(keys.index(k) for k in ("SUBSCRIBER", "LEAD", "MQL", "SQL", "OPP")), ctx.OTHER_LEVEL,
+                  pd.Timestamp(ctx.cfg.random_before))
+        if ctx.row_cache is not None:
+            ctx.row_cache["kind_consts"] = consts
+    (sub, lead, mql, sql, opp), other, before = consts
     current = ctx.cur_list[i]
     created = pd.Timestamp(ctx.created_list[i])
     kind = ""
-    if created < pd.Timestamp(ctx.cfg.random_before) and current >= sub:
+    if created < before and current >= sub:
         backfill = None if COUNT_BACKFILL_AS_MOVE else ctx.BACKFILL
         events = stamped_events(i, ctx.stage_dates, ctx.STAGE_LEVEL, backfill)
         if current >= opp or in_deal_pipeline_now(ctx, i):

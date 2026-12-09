@@ -18,6 +18,12 @@ from typing import Any
 from . import errorlog
 
 STEPS_PER_VARIANT = 6                         # steps 2 to 7 are run once for every version of the chart
+# How much work each part is, in "units" (a rough guess of the time each takes; the bar only needs them in proportion):
+LOAD_UNITS = 1.0                              # reading and checking the export
+ASSETS_UNITS = 5.0                            # writing and minifying the assets folder (Plotly is big)
+SEAL_UNITS = 2.0                              # per version: building its page, compressing and encrypting it
+INDEX_UNITS = 2.0                             # writing index.html (and the optional picture)
+OPEN_UNITS = 1.0                              # opening the finished page in the browser
 
 
 class Tracker:
@@ -30,17 +36,18 @@ class Tracker:
         self.phase = "Starting"               # the text above the stage bar
         self.stage_fraction = 0.0             # 0..1 of the current stage
         self.done_units = 0.0                 # overall units finished (see total_units)
+        self.complete = False                 # True only when EVERYTHING is finished, the browser opened included
         self.out: Any = None                  # where log() writes (the window's terminal, or None = the console)
 
     @property
     def total_units(self) -> float:
-        """Loading (1) + steps for every version + writing the page (1)."""
-        return 1 + STEPS_PER_VARIANT * self.variants + 1
+        """Loading + the steps of every version + writing the assets + packing every version + index.html + opening it."""
+        return (LOAD_UNITS + (STEPS_PER_VARIANT + SEAL_UNITS) * self.variants + ASSETS_UNITS + INDEX_UNITS + OPEN_UNITS)
 
     @property
     def overall(self) -> float:
-        """The overall progress, 0 to 1."""
-        return min(1.0, self.done_units / self.total_units)
+        """The overall progress, 0 to 1. It stays just under 1 (99.99%) until ``complete`` is set."""
+        return 1.0 if self.complete else min(0.9999, self.done_units / self.total_units)
 
     def log(self, text: str) -> None:
         """Write a line to the terminal (or the console)."""
@@ -55,6 +62,16 @@ class Tracker:
     def finish_unit(self, count: float = 1.0) -> None:
         """One unit of the overall work is done."""
         self.done_units += count
+        self.stage_fraction = 1.0
+
+    def advance(self, units: float, fraction: float) -> None:
+        """Some overall units are done and the current stage is ``fraction`` (0 to 1) finished."""
+        self.done_units += units
+        self.stage_fraction = min(1.0, fraction)
+
+    def finish(self) -> None:
+        """Everything is done (the page is written and opened): only now does the bar reach 100%."""
+        self.complete = True
         self.stage_fraction = 1.0
 
     def set_variants(self, n: int) -> None:
@@ -166,12 +183,14 @@ def run_with_progress(work: Callable[[], int], title: str = "Building the funnel
     ttk.Label(frame, text="Overall").pack(anchor="w")
     overall = ttk.Progressbar(frame, maximum=1000)
     overall.pack(fill="x", pady=(2, 8))
-    overall_text = ttk.Label(frame, text="0%")
+    overall_text = ttk.Label(frame, text="0.00%")
     overall_text.pack(anchor="w")
     stage_label = ttk.Label(frame, text="Current stage")
     stage_label.pack(anchor="w", pady=(8, 0))
     stage = ttk.Progressbar(frame, maximum=1000)
-    stage.pack(fill="x", pady=(2, 8))
+    stage.pack(fill="x", pady=(2, 2))
+    stage_text = ttk.Label(frame, text="0.00%")
+    stage_text.pack(anchor="w", pady=(0, 6))
     box = tk.Frame(frame)
     box.pack(fill="both", expand=True, pady=(6, 0))
     term = tk.Text(box, bg="#111", fg="#d6d6d6", insertbackground="#d6d6d6", font=("Consolas", 10), wrap="word", state="disabled")
@@ -200,14 +219,16 @@ def run_with_progress(work: Callable[[], int], title: str = "Building the funnel
             pass
         t = tracker
         overall["value"] = t.overall * 1000
-        overall_text.configure(text=f"{t.overall * 100:.0f}%")
+        overall_text.configure(text=f"{t.overall * 100:.2f}%")
         stage_label.configure(text=f"Current stage: {t.phase}")
         stage["value"] = t.stage_fraction * 1000
+        stage_text.configure(text=f"{t.stage_fraction * 100:.2f}%")
         if outcome.get("done") and q.empty():
             if "error" not in outcome:
                 overall["value"] = 1000
-                overall_text.configure(text="100%  Done")
+                overall_text.configure(text="100.00%  Done")
                 stage["value"] = 1000
+                stage_text.configure(text="100.00%")
                 if not closed["auto"]:
                     closed["auto"] = True
                     root.after(1800, root.destroy)

@@ -22,7 +22,7 @@
     --shadow: rgba(23, 78, 166, .18);
     --backdrop: rgba(0, 0, 0, .35);
     --scroll-track: #eceff3; --scroll-thumb: #9aa4b2; --scroll-thumb-hover: #7c8798;
-    --new: #d00000; --warn: #b45309; --err: #b00020;
+    --new: #d00000; --warn: #b45309; --err: #b00020; --ok: #1a7f37;
     --head-bg: #f4f6fb; --ex-bg: #eef3ff;
   }
   html.dark {
@@ -39,7 +39,7 @@
     --shadow: rgba(0, 0, 0, .55);
     --backdrop: rgba(0, 0, 0, .62);
     --scroll-track: #171d28; --scroll-thumb: #4a5973; --scroll-thumb-hover: #5f7191;
-    --new: #ff8a8a; --warn: #f2a65a; --err: #ff8b9b;
+    --new: #ff8a8a; --warn: #f2a65a; --err: #ff8b9b; --ok: #5fd08a;
     --head-bg: #202a3a; --ex-bg: #1f2b44;
   }
   a { color: var(--link); }
@@ -148,6 +148,21 @@
                       border-radius: 6px; background: var(--input-bg); color: var(--text); }
   #bar .ddmenu button.ddapply { height: 30px; padding: 0 16px; margin-top: 6px; font-size: 13px; cursor: pointer; }
   .ddmsg { color: var(--err); font-size: 12px; margin-top: 4px; min-height: 0; }
+  /* The Export menu: roomier than the other menus (the headings and the button had no space around them). */
+  #copymenu .ddmenu { min-width: 290px; padding: 10px 0; }
+  #copymenu .ddmenu > .ddcusthead { padding: 8px 18px 4px; margin: 0; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  #bar #copymenu .ddmenu button.dditem { padding: 9px 18px 9px 14px; gap: 10px; }
+  #copymenu .ddmenu > .ddsep { margin: 8px 0; }
+  #copymenu .ddmenu > .ddcustom { padding: 8px 18px 12px; }
+  #bar #copymenu .ddmenu button.ddapply { display: block; width: calc(100% - 36px); margin: 10px 18px 4px; height: 36px; font-size: 14px; }
+  /* The toast: the answer to every export (green = saved, red = failed). A click on it dismisses it. */
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); max-width: min(560px, calc(100vw - 32px));
+           padding: 12px 18px; border-radius: 10px; border-left: 5px solid var(--accent); background: var(--panel); color: var(--text);
+           box-shadow: 0 8px 24px var(--shadow); font-size: 14px; line-height: 1.4; z-index: 200; opacity: 0; pointer-events: none;
+           transition: opacity .18s, transform .18s; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; }
+  #toast.ok { border-left-color: var(--ok); }
+  #toast.err { border-left-color: var(--err); }
   /* The camera button (saves a picture) is hidden until a company is selected. */
   #snapmsg { font-size: 12px; color: var(--muted); margin-left: 8px; vertical-align: middle; }
   /* The drop-down list of matching companies (hidden until you type). */
