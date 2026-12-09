@@ -555,3 +555,7 @@ The settings for all three are in pyproject.toml. requirements.txt lists what th
 ## Exports without some "Date entered" columns
 
 If the export has no "Date entered <stage>" column for a stage (for example SQL, Opportunity, Customer), companies currently in that stage are drawn there using "Date entered current stage". Companies that passed through the stage earlier cannot be known without the column, so re-export with all the lifecycle "Date entered" properties for the full history. The deal flow strip sits at the top when a chart has no Customer box.
+
+## Deals and companies
+
+When the deals export has HubSpot's own links ("Associated Company IDs (Primary)" and "Associated Company IDs"), each deal goes to its primary company, then to any other associated company. Deals with no association are not guessed by name, domain or date; they become temporary companies (Show/Hide: "Deals without connected companies"). Export both files with all properties and all associations.
