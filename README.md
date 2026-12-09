@@ -79,7 +79,7 @@ Every time the script starts (while SHOW_DIALOG = True) a small window asks for:
       Random Success picks companies created before
                                (italic) calendar picker; only Random success and Random
                                qualified lead use it, plain Random can pick any charted company;
-                               default = 3 months before today
+                               default = the first day of the current month
       Pre-bucket name          (at the bottom) the label of the extra box for companies created before
                                the start date; starts as PRE_BUCKET_NAME
 Choosing a client in the portal drop-down also fills in other fields. The Start date box is set to the
@@ -280,7 +280,7 @@ THE RANDOM MENU: a split button. The button picks a company of the kind shown on
 one); the arrow next to it opens the list of kinds, and choosing a kind picks one at once and keeps that kind on
 the button. "None" in the list removes the selected company, like Clear. The kinds:
 "Random" selects any charted company. "Random success" selects a company that
-  * is NOW an Opportunity or a Customer,
+  * is NOW an Opportunity, a Customer or in a deal pipeline stage (any stage except Closed Lost, in the latest month),
   * was not always one: it STARTED below MQL (as a Subscriber or Lead, not created at MQL or SQL),
   * PASSED THROUGH AT LEAST ONE of MQL or SQL (one is enough, and a visit to Other and back is fine),
   * and was created before the date asked for in the setup window (RANDOM_CREATED_BEFORE).
