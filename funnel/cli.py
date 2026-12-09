@@ -51,7 +51,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help="the HubSpot companies export (default: all-companies.csv in the input folder). "
                              "A relative path is taken from the folder you run the command in")
     parser.add_argument("--deals", metavar="CSV", default=None,
-                        help="the HubSpot DEALS export (optional; without it the page has no deal flow)")
+                        help="the HubSpot DEALS export (optional; without it the page has no deal pipeline)")
     # Two on/off switches (store_true: False unless the flag is given) and --version.
     parser.add_argument("--no-dialog", action="store_true",
                         help="do not open the setup window; use the constants as written "
