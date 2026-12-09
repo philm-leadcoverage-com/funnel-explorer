@@ -121,7 +121,7 @@
   /* The little arrow, drawn with borders (no symbol character, so every system shows it the same). */
   .ddcaret { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent;
              border-right: 4px solid transparent; border-top: 5px solid currentColor; }
-  .ddmenu { display: none; position: absolute; left: 0; top: calc(100% + 2px); z-index: 70; min-width: 230px;
+  .ddmenu { max-height: 75vh; overflow-y: auto; display: none; position: absolute; left: 0; top: calc(100% + 2px); z-index: 70; min-width: 230px;
             background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 18px var(--shadow);
             padding: 4px 0; max-height: calc(100vh - 150px); overflow-y: auto; overflow-x: hidden; }
   .dd.open .ddmenu { display: block; }
