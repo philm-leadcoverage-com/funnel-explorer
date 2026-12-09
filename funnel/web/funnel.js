@@ -2090,6 +2090,48 @@ window.__fs = function (DATA) {
    * Plotly's box sizes correct. They are transparent already; hiding them also removes
    * them from mouse hovering and clicking.
    */
+  /**
+   * Make the Closed won and Closed lost boxes of the open deal flow CLOSED_BOX_SCALE times as tall (they are thin: few deals
+   * close in a month). A box grows upwards from its bottom edge, at most to the height of its stage's band, so a box that is
+   * already tall stays as it is and nothing overlaps. Only the drawing changes, never a number.
+   */
+  var CLOSED_BOX_SCALE = 3;
+  function tallClosedBoxes() {
+    if (!dealOpen || !LAY || !LVL) return;
+    var items = [], bandMax = {};
+    gd.querySelectorAll(".sankey-node").forEach(function (e) {
+      var d = e.__data__, key = d && idxKey[d.index];
+      if (!key || e.style.display === "none") return;
+      var lv = LVL[key[1]];
+      if (!lv || (lv.kind !== "won" && lv.kind !== "lost")) return;
+      var rect = e.querySelector(".node-rect"), label = e.querySelector(".node-label");
+      if (!rect) return;
+      var cur = parseFloat(rect.getAttribute("height"));
+      if (rect.dataset.tallH && Math.abs(cur - parseFloat(rect.dataset.tallH)) < 0.01) {      // already enlarged by an earlier draw
+        cur = parseFloat(rect.dataset.origH);
+      }
+      items.push({ rect: rect, label: label, h: cur, level: key[1] });
+      bandMax[key[1]] = Math.max(bandMax[key[1]] || 0, cur);
+    });
+    var floorPx = LAY.minBand ? LAY.minBand[1] : 50;
+    items.forEach(function (it) {
+      var cap = Math.max(bandMax[it.level], floorPx), nh = Math.max(it.h, Math.min(it.h * CLOSED_BOX_SCALE, cap));
+      var grow = nh - it.h;
+      it.rect.dataset.origH = String(it.h);
+      it.rect.dataset.tallH = String(nh);
+      it.rect.setAttribute("height", String(nh));
+      it.rect.setAttribute("y", String(-grow));
+      if (it.label && grow > 0 && it.label.getAttribute("transform") !== it.label.dataset.tallT) {     // Plotly puts the label back on every draw
+        var m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(it.label.getAttribute("transform") || "");
+        if (m) {
+          var t = "translate(" + m[1] + "," + (parseFloat(m[2]) - grow / 2) + ")";
+          it.label.setAttribute("transform", t);
+          it.label.dataset.tallT = t;
+        }
+      }
+    });
+  }
+
   function hideDummies() {
     gd.querySelectorAll(".sankey-node").forEach(function (e) {
       var d = e.__data__;
@@ -2099,6 +2141,7 @@ window.__fs = function (DATA) {
       e.style.display = DATA.dummyNodes.indexOf(d.index) !== -1 || (c !== undefined && !columnShown(c)) || nodeHidden(d.index) ||
                         (VAR.hideOther && lv && lv[1] === DATA.otherLevel) ? "none" : "";
     });
+    tallClosedBoxes();
     gd.querySelectorAll(".sankey-link").forEach(function (e) {
       var d = e.__data__;
       var idx = d && (d.link ? d.link.index : d.index);
@@ -3634,7 +3677,7 @@ window.__fs = function (DATA) {
         } else openStage(p.pointNumber);
       });
       // Every time Plotly redraws, hide the helpers again and re-draw the highlight.
-      gd.on("plotly_afterplot", function () { hideDummies(); syncZoomBox(); placeMonthRow(); setTimeout(draw, 50); });
+      gd.on("plotly_afterplot", function () { hideDummies(); syncZoomBox(); placeMonthRow(); setTimeout(draw, 50); setTimeout(tallClosedBoxes, 120); setTimeout(tallClosedBoxes, 600); });
       // Re-draw the highlight when the browser window changes size.
       window.addEventListener("resize", function () { setTimeout(draw, 300); });
       // The chart is ready: give it the dark look when that is the remembered choice.
