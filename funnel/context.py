@@ -30,6 +30,13 @@ class Context:
     variant: Any = None
     variant_dims: Any = None
     kind_cache: Any = None                        # company row -> "success" / "qualified" / "" (shared by every variant)
+    deals: Any = None                             # the deals export (funnel/deals.py), None = no deal flow
+    open_snap: Any = None                         # the month-end table with the deal stages in it (funnel/dealflow.py)
+    deal_idx: Any = None
+    deal_pos: Any = None
+    company_deals: Any = None
+    deal_first_by_company: Any = None
+    order: Any = None                             # vertical order of every level id
     variants: Any = None                          # every variant's finished Context, by variant key (the driver)
 
     # produced by step2_filter_companies
@@ -106,6 +113,19 @@ class Context:
     via: Any = None
     widths: Any = None
     xs_col: Any = None
+
+    # the open deal chart (set by dealflow.apply_open_chart, read by step 5 and 7)
+    deals_open: Any = False                       # True while this variant is the chart with the deal flow open
+    rank: Any = None                              # level id -> vertical rank (None = the id itself)
+    band_colors: Any = None                       # box color per level id (None = the settings' BAND_COLORS)
+    ever_extra: Any = None                        # per charted company: {level id: first moment} of deal stages
+    label_hook: Any = None                        # function (month, level, here, ever) -> box label text, or None
+    strip_below: Any = None                       # level id whose band gets a gap of strip_px below it (closed deal strip)
+    strip_px: Any = 0
+    min_band: Any = None                          # (first level id, pixels): deal stage bands are never thinner than this (room for the 3 label lines)
+    level_tips: Any = None                        # level id -> hover text of its boxes (deal stages: full name and pipeline)
+    lay_meta: Any = None                          # what the page needs to lay the boxes out again (gap between stages, collapsed pipelines)
+    deal_counts: Any = None                       # per month [new, carried, total] deals, for the deal flow header
 
     # produced by step6_draw_chart
     fig: Any = None
