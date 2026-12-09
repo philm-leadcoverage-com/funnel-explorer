@@ -275,8 +275,10 @@ THE RANDOM BUTTONS AND THE JOURNEY HIGHLIGHT
 "Random" selects any charted company. "Random success" selects a company that
   * is NOW an Opportunity or a Customer,
   * was not always one: it STARTED below MQL (as a Subscriber or Lead, not created at MQL or SQL),
-  * PASSED THROUGH BOTH MQL AND SQL without skipping a step (MQL followed directly by SQL, each with its own date),
+  * PASSED THROUGH AT LEAST ONE of MQL or SQL (one is enough, and a visit to Other and back is fine),
   * and was created before the date asked for in the setup window (RANDOM_CREATED_BEFORE).
+"Random qualified lead" selects a company that is NOW in MQL or SQL and was a Subscriber or Lead before, with the
+same created-before date.
 The pink highlight follows the selected company's journey box by box. The boxes show where a company is at the
 END of each month, so a company that moves through several stages inside one month would look as if it jumped.
 The highlight therefore also outlines the stages it only passed THROUGH during a month: a company that was a Lead
