@@ -1,6 +1,6 @@
 """Find the newest companies and deals exports in the input folder and check that they belong together.
 
-At start-up the input folder is scanned for ``.csv`` files whose name contains "compan" (company, companies) or "deal".
+At start-up the input folder and every folder inside it are scanned for ``.csv`` files whose name contains "compan" (company, companies) or "deal".
 Each candidate is opened and checked: a companies file needs the columns of a companies export, a deals file those of a
 deals export. Candidates are tried from the newest (by the file's creation date) to the oldest. The newest valid companies
 file wins. The deals file must be for the same account: its associated company IDs (or, without those, its company names)
@@ -43,28 +43,39 @@ def _header(path: str) -> list[str]:
         return []
 
 
-def candidates(folder: str) -> tuple[list[str], list[str]]:
-    """The valid companies and deals files in the folder, each list with the newest first."""
+def candidates(folder: str, rejected: list[str] | None = None) -> tuple[list[str], list[str]]:
+    """The valid companies and deals files in the folder AND all its sub-folders, each list with the newest first.
+
+    Args:
+        folder: The input folder.
+        rejected: When given, a plain-language line is added for every file whose name fits but whose columns do not.
+    """
     comp, deal = [], []
     if not os.path.isdir(folder):
         return comp, deal
-    for name in os.listdir(folder):
-        low = name.lower()
-        full = os.path.join(folder, name)
-        if not (low.endswith(".csv") and os.path.isfile(full)):
-            continue
-        has_c, has_d = "compan" in low, "deal" in low
-        if not (has_c or has_d):
-            continue
-        head = set(_header(full))
-        is_comp = all(c in head for c in COMPANY_COLUMNS) and "Deal Name" not in head
-        is_deal = all(c in head for c in DEAL_COLUMNS)
-        if has_c and is_comp:
-            comp.append(full)
-        elif has_d and is_deal:
-            deal.append(full)
-        elif has_c and has_d:                                    # a name with both words: the columns decide
-            (comp if is_comp else deal if is_deal else []).append(full)
+    for root, _dirs, files in os.walk(folder):
+        for name in files:
+            low = name.lower()
+            full = os.path.join(root, name)
+            if not low.endswith(".csv"):
+                continue
+            has_c, has_d = "compan" in low, "deal" in low
+            if not (has_c or has_d):
+                continue
+            head = set(_header(full))
+            is_comp = all(c in head for c in COMPANY_COLUMNS) and "Deal Name" not in head
+            is_deal = all(c in head for c in DEAL_COLUMNS)
+            if has_c and is_comp:
+                comp.append(full)
+            elif has_d and is_deal:
+                deal.append(full)
+            elif has_c and has_d and (is_comp or is_deal):          # a name with both words: the columns decide
+                (comp if is_comp else deal).append(full)
+            elif rejected is not None:
+                need = COMPANY_COLUMNS if has_c and not has_d else DEAL_COLUMNS
+                missing = [c for c in need if c not in head]
+                rel = os.path.relpath(full, folder)
+                rejected.append(f"Ignored {rel}: " + (f"missing the column(s) {', '.join(missing)}" if head else "it could not be read as a CSV"))
     comp.sort(key=created_at, reverse=True)
     deal.sort(key=created_at, reverse=True)
     return comp, deal
@@ -103,21 +114,23 @@ def pick_inputs(folder: str) -> InputChoice:
     """Choose the companies and deals files in ``folder`` (see the module text). Never raises."""
     out = InputChoice()
     try:
-        comp, deal = candidates(folder)
+        rejected: list[str] = []
+        comp, deal = candidates(folder, rejected)
+        out.notes.extend(rejected)
         if not comp:
-            out.notes.append("No companies export (a .csv with 'compan' in its name) was found in the input folder.")
+            out.notes.append("No companies export (a .csv with 'compan' in its name, in the input folder or any folder inside it) was found.")
         else:
             out.companies = comp[0]
-            out.notes.append(f"Companies file: {os.path.basename(comp[0])} (newest of {len(comp)} valid)")
+            out.notes.append(f"Companies file: {os.path.relpath(comp[0], folder)} (newest of {len(comp)} valid)")
             if not deal:
                 out.notes.append("No deals export (a .csv with 'deal' in its name) was found, so there is no deal flow.")
             for path in deal:
                 ok, why = same_account(comp[0], path)
                 if ok:
                     out.deals = path
-                    out.notes.append(f"Deals file: {os.path.basename(path)} ({why})")
+                    out.notes.append(f"Deals file: {os.path.relpath(path, folder)} ({why})")
                     break
-                out.notes.append(f"Skipped {os.path.basename(path)}: it looks like another account ({why})")
+                out.notes.append(f"Skipped {os.path.relpath(path, folder)}: it looks like another account ({why})")
             if deal and not out.deals:
                 out.notes.append("No deals file matches the companies file, so no deal flow is filled in. The companies file has priority.")
     except Exception as err:  # noqa: BLE001 - the scan only helps; a failure must never stop the run
