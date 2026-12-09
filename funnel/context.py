@@ -30,7 +30,7 @@ class Context:
     variant: Any = None
     variant_dims: Any = None
     kind_cache: Any = None                        # company row -> "success" / "qualified" / "" (shared by every variant)
-    deals: Any = None                             # the deals export (funnel/deals.py), None = no deal flow
+    deals: Any = None                             # the deals export (funnel/deals.py), None = no deal pipeline
     open_snap: Any = None                         # the month-end table with the deal stages in it (funnel/dealflow.py)
     deal_idx: Any = None
     deal_pos: Any = None
@@ -115,20 +115,20 @@ class Context:
     xs_col: Any = None
 
     # the open deal chart (set by dealflow.apply_open_chart, read by step 5 and 7)
-    deals_open: Any = False                       # True while this variant is the chart with the deal flow open
+    deals_open: Any = False                       # True while this variant is the chart with the deal pipeline open
     rank: Any = None                              # level id -> vertical rank (None = the id itself)
     band_colors: Any = None                       # box color per level id (None = the settings' BAND_COLORS)
     ever_extra: Any = None                        # per charted company: {level id: first moment} of deal stages
     label_hook: Any = None                        # function (month, level, here, ever) -> box label text, or None
     form_map: Any = None                          # open chart: deal stage id -> the id of its pipeline's summary box (the collapsed form)
     pipe_levels: Any = None                       # open chart: the summary box id of every pipeline
-    flow_level: Any = None                        # level id of the one "Deal flow" box of the closed chart (None = no such box)
+    flow_level: Any = None                        # level id of the one "Deal Pipeline" box of the closed chart (None = no such box)
     strip_below: Any = None                       # level id whose band gets a gap of strip_px below it (closed deal strip)
     strip_px: Any = 0
     min_band: Any = None                          # (first level id, pixels): deal stage bands are never thinner than this (room for the 3 label lines)
     level_tips: Any = None                        # level id -> hover text of its boxes (deal stages: full name and pipeline)
     lay_meta: Any = None                          # what the page needs to lay the boxes out again (gap between stages, collapsed pipelines)
-    deal_counts: Any = None                       # per month [new, carried, total] deals, for the deal flow header
+    deal_counts: Any = None                       # per month [new, carried, total] deals, for the deal pipeline header
 
     # produced by step6_draw_chart
     fig: Any = None
