@@ -15,6 +15,7 @@ import zlib
 from datetime import datetime
 from typing import Any
 
+from . import progress
 from .assets import ASSETS_FOLDER, minify_embedded, web_file
 from .clients import client_name
 from .context import Context
@@ -140,7 +141,12 @@ def build_page_and_write_files(ctx: Context) -> None:
         return base64.b64encode(iv + cipher.encrypt(iv, packed, None)).decode("ascii")
 
     # (each page is built, sealed and dropped one at a time: all of them together would be hundreds of MB of text)
-    payloads = {name: seal(inner_page(vctx)) for name, vctx in ctx.variants.items()}
+    tracker = progress.TRACKER
+    payloads = {}
+    for n, (name, vctx) in enumerate(ctx.variants.items(), 1):
+        tracker.begin(f"Packing and encrypting chart {n} of {len(ctx.variants)}", (n - 1) / len(ctx.variants))
+        payloads[name] = seal(inner_page(vctx))
+        tracker.advance(progress.SEAL_UNITS, n / len(ctx.variants))
     # The company columns that are the same in every version (name, domain, Record ID, details, logo ...) are stored ONCE,
     # sealed the same way: the password screen unpacks them the first time a version opens and each page builds its rows
     # from them. Without this every version would carry its own full copy.
@@ -160,6 +166,7 @@ def build_page_and_write_files(ctx: Context) -> None:
         print("      WARNING: no password set, the page is readable by anyone with the file")
 
     # Write index.html into this run's folder, next to its assets folder (utf-8 so accents in company names survive).
+    tracker.begin("Writing index.html")
     out_html = os.path.join(out_dir, "index.html")
     with open(out_html, "w", encoding="utf-8") as f:
         f.write(final_html)
@@ -167,6 +174,7 @@ def build_page_and_write_files(ctx: Context) -> None:
     print(f"      UPLOAD BOTH: index.html and the {ASSETS_FOLDER} folder from {out_dir} (the page shows a message if the folder is missing)")
     # Optional picture of the chart (needs the kaleido package; see the pip install guide).
     if cfg.save_png:
+        tracker.begin("Saving the picture", 0.5)
         try:
             out_png = os.path.join(out_dir, "company_lifecycle_sankey.png")
             # no box outlines in the PNG: the invisible helper boxes would otherwise show theirs
@@ -176,9 +184,12 @@ def build_page_and_write_files(ctx: Context) -> None:
         except Exception as e:  # noqa: BLE001 - the optional PNG must never stop the run
             # Missing kaleido (or its browser) must not stop the run: the HTML is already saved.
             print(f"      PNG skipped ({type(e).__name__}); install it with: pip install kaleido")
+    tracker.advance(progress.INDEX_UNITS, 1.0)
     # Open the finished page in the default browser (unless --no-open was given).
+    tracker.begin("Opening in your browser", 0.5)
     if cfg.open_browser:
         print("Opening in your browser ...")
         webbrowser.open(pathlib.Path(out_html).as_uri())
+    tracker.advance(progress.OPEN_UNITS, 1.0)
     print("Done.")
 
