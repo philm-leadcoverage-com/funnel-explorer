@@ -11,15 +11,16 @@ import numpy as np
 import pandas as pd
 
 from .context import Context
-from .journeys import is_qualified_lead_company, is_success_company, stamped_events
+from .journeys import random_kind
+from .sankey import WIDE_CHART_PX
 from .settings import (
     AGENCY_LOGO_URL,
     AGENCY_SITE_URL,
-    COUNT_BACKFILL_AS_MOVE,
     DETAIL_LINES,
     HIGHLIGHT_COLOR,
     HUBSPOT_APP_URL,
     LOGO_URL_COLUMN,
+    MIN_COL_PX,
     PICTURE_SCALE,
 )
 
@@ -116,16 +117,16 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
     # --- values produced by earlier steps ---
     cfg = ctx.cfg
     (
-        BACKFILL, BUCKET_KEYS, NONE, OFF, OTHER_LEVEL, STAGE_COL, STAGE_LEVEL, all_idx, col_labels, colors, copy_names,
+        BACKFILL, BUCKET_KEYS, NONE, OFF, OTHER_LEVEL, STAGE_COL, all_idx, col_labels, colors, copy_names,
         created_list, cur_list, df, ever_first, fig, labels, n_real_links, n_real_nodes, node_id,
-        pre_keep, skip_reason, snap, src, stage_dates, stage_text_norm, use_dummy, entry_days, month_end_days,
+        pre_keep, skip_reason, snap, src, stage_text_norm, use_dummy, entry_days, month_end_days,
         month_start_days, via, xs_col,
     ) = (
-        ctx.BACKFILL, ctx.BUCKET_KEYS, ctx.NONE, ctx.OFF, ctx.OTHER_LEVEL, ctx.STAGE_COL, ctx.STAGE_LEVEL, ctx.all_idx,
+        ctx.BACKFILL, ctx.BUCKET_KEYS, ctx.NONE, ctx.OFF, ctx.OTHER_LEVEL, ctx.STAGE_COL, ctx.all_idx,
         ctx.col_labels, ctx.colors, ctx.copy_names, ctx.created_list, ctx.cur_list, ctx.df, ctx.ever_first,
         ctx.fig, ctx.labels,
         ctx.n_real_links, ctx.n_real_nodes, ctx.node_id, ctx.pre_keep, ctx.skip_reason,
-        ctx.snap, ctx.src, ctx.stage_dates, ctx.stage_text_norm, ctx.use_dummy, ctx.entry_days, ctx.month_end_days,
+        ctx.snap, ctx.src, ctx.stage_text_norm, ctx.use_dummy, ctx.entry_days, ctx.month_end_days,
         ctx.month_start_days, ctx.via, ctx.xs_col,
     )
 
@@ -254,9 +255,6 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
     LEAD_LEVEL = BUCKET_KEYS.index("LEAD")                    # level of the Lead bucket (2)
     SUB_LEVEL = BUCKET_KEYS.index("SUBSCRIBER")               # level of the Subscriber bucket (1)
     OPP_LEVEL = BUCKET_KEYS.index("OPP")                      # level of the Opp bucket (5); Opp and above = "now a success"
-    success_cutoff = pd.Timestamp(cfg.random_before)   # "Random success" only picks companies created before this date
-    # A stage date at the HubSpot backfill minute is not a real move, unless COUNT_BACKFILL_AS_MOVE says so.
-    success_backfill = None if COUNT_BACKFILL_AS_MOVE else BACKFILL
     n_success = 0                                             # how many companies match "Random success" (printed below)
     n_qualified = 0                                           # how many match "Random qualified lead" (printed below)
 
@@ -294,17 +292,13 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
             # Random success: created early enough, NOW Opp or Customer, started below MQL and passed through MQL or
             # SQL (see is_success_company). Random qualified lead: created early enough, NOW MQL or SQL, and a
             # Subscriber or Lead before (see is_qualified_lead_company). Both read the company's own stage dates.
-            if created < success_cutoff and cur_list[i] >= SUB_LEVEL:
-                _events = stamped_events(i, stage_dates, STAGE_LEVEL, success_backfill)
-                if cur_list[i] >= OPP_LEVEL:
-                    if is_success_company(created, _events, cur_list[i], SUB_LEVEL, MQL_LEVEL, SQL_LEVEL,  # pyright: ignore[reportArgumentType]
-                                          OTHER_LEVEL):
-                        is_success = 1
-                        n_success += 1
-                elif is_qualified_lead_company(created, _events, cur_list[i], SUB_LEVEL, LEAD_LEVEL,  # pyright: ignore[reportArgumentType]
-                                               MQL_LEVEL, SQL_LEVEL, OTHER_LEVEL):
-                    is_qualified = 1
-                    n_qualified += 1
+            _kind = random_kind(ctx, i)
+            if _kind == "success":
+                is_success = 1
+                n_success += 1
+            elif _kind == "qualified":
+                is_qualified = 1
+                n_qualified += 1
         else:
             snap_str = ""                                     # not charted: no month-end path
             status = skip_reason.get(i, "Not in the chart")   # the reason shown in the page
@@ -342,13 +336,28 @@ def step7_build_search_index_and_page_data(ctx: Context) -> None:
         # the order of the popup's "Show only" check boxes (levels), and the level of the Other box (unticked at first)
         "nowOrder": [BUCKET_KEYS.index(key) for key in ("OPP", "CUSTOMER", "SQL", "MQL", "LEAD", "SUBSCRIBER", "OTHER")],
         "otherLevel": OTHER_LEVEL,
+        # the "Hide skipped stages" option hides ribbons from the first stage or Lead straight to Opp or Customer
+        "skipFrom": [BUCKET_KEYS.index("SUBSCRIBER"), BUCKET_KEYS.index("LEAD")],
+        "skipTo": [BUCKET_KEYS.index("OPP"), BUCKET_KEYS.index("CUSTOMER")],
+        # the chart's width rule, so the date range drop-down can size the chart for fewer months
+        "minColPx": MIN_COL_PX,
+        "wideAtPx": WIDE_CHART_PX,
         "preName": cfg.pre_name,
         "highlight": HIGHLIGHT_COLOR,
         # "<month>_<level>" -> Plotly box number: lets the page find a company's boxes
         "nodes": {f"{key[0]}_{key[1]}": idx for key, idx in node_id.items() if len(key) == 2},
         "linkColors": colors,                                          # original ribbon colors (restored on Clear)
         "scales": ctx.scale_packs,                                     # per ribbon scale: widths, box positions, chart height
-        "scale": ctx.scale_mode,                                       # the scale the page opens with
+        "scale": ctx.open_scale,                                       # the scale the page opens with (may be fit)
+        "fit": ctx.fit_packs,                                          # the layouts the fit scale chooses from
+        # which Show/Hide combination this chart was built for (see variants.py) and which choices make a difference
+        "variant": {"only": (ctx.variant or {}).get("only") or "",
+                    "hidePre": 1 if (ctx.variant or {}).get("hide_pre") else 0,
+                    "hideOther": 1 if (ctx.variant or {}).get("hide_other") else 0,
+                    "showExcluded": 1 if (ctx.variant or {}).get("show_excluded") else 0},
+        "variantDims": ctx.variant_dims or {"pre": False, "other": False, "excluded": False, "success": False,
+                                            "qualified": False},
+        "nExcluded": int(ctx.n_excluded_default or 0),
         "pre": node_id[("pre",)] if OFF else -1,                       # box number of the Pre box (-1 = none)
         "hubspotBase": _hs_base,
         # first and last day of each month column (days since 1970-01-01), for the popup's "new this month" mark
