@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Sequence
 
 import numpy as np
@@ -339,41 +339,49 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # The deal pipeline strip sits under the Customer band. A chart with no Customer box has no such band, so the strip goes at the top.
     strip_at_top = ctx.strip_below is not None and ctx.strip_below not in set(node_level.values())
 
-    def layout_for(mode: str, box_max: float = BOX_MAX_PX) -> dict:
-        """Work out the box heights, positions and chart height for one ribbon width scale.
+    # Everything about a scale that does not depend on the box height (box_max): the ribbon widths, the box values and the
+    # column totals. The "fit" scale asks for thousands of layouts of the same widths, so these are worked out once per scale
+    # (numpy sums add in the same order as the loops they replace, so the numbers are identical).
+    src_a, dst_a = np.asarray(src[:n_link0], dtype=np.intp), np.asarray(dst[:n_link0], dtype=np.intp)
+    on_stage = np.isin(src_a[:n_core], list(stage_nodes)) | np.isin(dst_a[:n_core], list(stage_nodes)) if stage_nodes else None
+    shown_nodes = list(shown_level)
+    shown_lv = [shown_level[x] for x in shown_nodes]
+    col_a = np.asarray(node_col, dtype=np.intp)
+    pre_links = ([(j, shown_level[dst[j]]) for j in range(n_link0) if src[j] == node_id[("pre",)] and dst[j] in shown_level]
+                 if OFF else [])
+    scale_cache: dict = {}
 
-        Args:
-            mode: ``"log"``, ``"ln"``, ``"cbrt"``, ``"sqrt"`` or ``"none"``.
-            box_max: pixel height of the tallest box (the "fit" scale tries many values of it).
-
-        Returns:
-            A dict with ``core`` (ribbon widths of the real ribbons and the placeholders), ``D`` (width of the
-            invisible helper ribbon), ``node_y`` (the vertical place of every box, 0..1, helper boxes not
-            included), ``H_s`` (sankey height in pixels), ``domain_top`` and ``chart_h``.
-        """
+    def scale_data(mode: str) -> dict:
+        """The ribbon widths and box values of one ribbon width scale (see ``layout_for``)."""
+        if mode in scale_cache:
+            return scale_cache[mode]
         # widths[j] = the drawn width of ribbon j (scaled real count); placeholders are hair thin.
-        core = np.concatenate([ribbon_widths(real[:n_core], mode), np.full(n_link0 - n_core, 1e-4)])
-        core_all = core
+        core_all = np.concatenate([ribbon_widths(real[:n_core], mode), np.full(n_link0 - n_core, 1e-4)])
+        core = core_all
         if stage_nodes:                                       # the layout of the opening state: stage forms off, summary forms on
-            core = core.copy()
-            for j in range(n_core):
-                if src[j] in stage_nodes or dst[j] in stage_nodes:
-                    core[j] = 1e-4
+            core = core_all.copy()
+            core[:n_core][on_stage] = 1e-4
         # inflow / outflow = total ribbon width entering / leaving each box.
-        inflow = np.zeros(n_nodes)
-        outflow = np.zeros(n_nodes)
-        for j in range(n_link0):
-            outflow[src[j]] += core[j]
-            inflow[dst[j]] += core[j]
+        outflow = np.bincount(src_a, weights=core, minlength=n_nodes)
+        inflow = np.bincount(dst_a, weights=core, minlength=n_nodes)
         # Plotly draws a box as tall as the larger of its inflow and outflow.
         val = np.maximum(inflow, outflow)
+        val_list = val.tolist()
+        level_val: dict = {}                                  # level -> value of its tallest box
+        for x, lvl in zip(shown_nodes, shown_lv):
+            level_val[lvl] = max(level_val.get(lvl, 0.0), val_list[x])
+        col_s = np.bincount(col_a, weights=val, minlength=len(col_n)).tolist()     # sum of the box values of each column
+        scale_cache[mode] = {"core_all": core_all, "core": core, "val": val_list, "level_val": level_val,
+                             "vmax": max(val_list[x] for x in shown_nodes), "col_S": col_s}
+        return scale_cache[mode]
 
+    def frame_for(mode: str, box_max: float) -> dict:
+        """The bands and the chart height of one scale at one box height (the part of ``layout_for`` the fit search repeats)."""
+        sd = scale_data(mode)
         # ky_t = pixels per unit of value, chosen so the single tallest month box is BOX_MAX_PX tall.
-        ky_t = box_max / max(float(val[x]) for x in shown_level)      # pixels per unit of value
+        ky_t = box_max / sd["vmax"]                           # pixels per unit of value
         # band_h[level] = height of that stage's band = height of its tallest box.
-        band_h = {}
-        for x, lvl in shown_level.items():
-            band_h[lvl] = max(band_h.get(lvl, 0.0), float(val[x]) * ky_t)
+        band_h = {lvl: v * ky_t for lvl, v in sd["level_val"].items()}
         if ctx.min_band:                                      # deal stages: room for the three label lines, however few companies
             for _lv in band_h:
                 if _lv >= ctx.min_band[0]:
@@ -390,52 +398,60 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
             if ctx.strip_below is not None and lvl == ctx.strip_below:
                 cursor += ctx.strip_px                        # room for the closed deal pipeline's 15 px strip
         H_s = cursor - BAND_GAP_PX + EDGE_PAD_PX              # height of the sankey in pixels
+        # Plotly shrinks the boxes until its tallest month fills the chart. Our bands need more room than that (see the
+        # background note in ``layout_for``), so first make sure the chart is tall enough for every real column at our scale.
+        col_s = sd["col_S"]
+        H_s = max(H_s, max(ky_t * col_s[c] + PAD_PX * col_n[c] for c in col_n) + 1)
+        P_H = int(np.ceil(H_s + HEADER_GAP_PX))               # plot area height
+        return {"ky": ky_t, "band_h": band_h, "band_top": band_top, "band_bottom": band_bottom, "H_s": H_s, "P_H": P_H,
+                "chart_h": P_H + MARGIN_T + MARGIN_B}
 
-        # col_S[c] = sum of the box values of column c.
-        col_S = defaultdict(float)
-        for x in range(n_nodes):
-            col_S[node_col[x]] += float(val[x])
-        # plotly shrinks the boxes until its tallest month fills the chart. Our bands need more room
-        # than that, so two invisible boxes (first column and the spacer column) make plotly use our pixel scale.
-        #
+    def layout_for(mode: str, box_max: float = BOX_MAX_PX) -> dict:
+        """Work out the box heights, positions and chart height for one ribbon width scale.
+
+        Args:
+            mode: ``"log"``, ``"ln"``, ``"cbrt"``, ``"sqrt"`` or ``"none"``.
+            box_max: pixel height of the tallest box (the "fit" scale tries many values of it).
+
+        Returns:
+            A dict with ``core`` (ribbon widths of the real ribbons and the placeholders), ``D`` (width of the
+            invisible helper ribbon), ``node_y`` (the vertical place of every box, 0..1, helper boxes not
+            included), ``H_s`` (sankey height in pixels), ``domain_top`` and ``chart_h``.
+        """
+        sd, fr = scale_data(mode), frame_for(mode, box_max)
+        ky_t, H_s, band_bottom, band_top = fr["ky"], fr["H_s"], fr["band_bottom"], fr["band_top"]
+        val, core, col_s = sd["val"], sd["core"], sd["col_S"]
         # BACKGROUND: Plotly sizes the boxes itself: it finds the column with the largest total
         # value and scales EVERYTHING so that column exactly fills the chart height:
         #       plotly_scale = min over columns of (height - 14 * (boxes_in_column - 1)) / column_total
         # Our banded layout needs more total height than that, so left alone Plotly would draw the
         # boxes too big and they would overlap. The trick: make a column look bigger to Plotly by
-        # adding an INVISIBLE box with a carefully chosen value D. Then Plotly's scale becomes
-        # exactly ky_t pixels per unit and every box has the planned height.
-        # First make sure the chart is tall enough for every real column at our scale.
-        H_s = max(H_s, max(ky_t * col_S[c] + PAD_PX * col_n[c] for c in col_n) + 1)
+        # adding an INVISIBLE box with a carefully chosen value D (the two invisible boxes, in the first column and the
+        # spacer column, make plotly use our pixel scale). Then Plotly's scale becomes exactly ky_t pixels per unit and
+        # every box has the planned height.
         D = 0.0
         if use_dummy:
             # D = the value the invisible box needs so that Plotly's scale equals ky_t exactly.
-            D = max(0.0, min((H_s - PAD_PX * col_n[0]) / ky_t - col_S[0], H_s / ky_t))
-
-        # Overall figure geometry (pixels). P_H = the plot area height, CHART_H adds the margins.
-        P_H = int(np.ceil(H_s + HEADER_GAP_PX))               # plot area height
+            D = max(0.0, min((H_s - PAD_PX * col_n[0]) / ky_t - col_s[0], H_s / ky_t))
         # Vertical position: Plotly wants the CENTER of each box (pixels from the top). The
         # default centre is the middle of the chart (used by the invisible helper boxes).
         center_px = [H_s / 2] * n_nodes
-        for x, lvl in shown_level.items():                    # every box sits on the bottom edge of its band
+        for x, lvl in zip(shown_nodes, shown_lv):             # every box sits on the bottom edge of its band
             # centre = bottom edge of the band minus half the box's own height
-            center_px[x] = band_bottom[lvl] - float(val[x]) * ky_t / 2
+            center_px[x] = band_bottom[lvl] - val[x] * ky_t / 2
         if OFF:                                  # the Pre box may overlap: center it on where its ribbons go
-            pre_i = node_id[("pre",)]
             w_sum = c_sum = 0.0                  # weighted average of the target bands' middles
-            for j in range(n_link0):
-                if src[j] == pre_i and dst[j] in shown_level:
-                    _lv = shown_level[dst[j]]
-                    w_sum += float(core[j])
-                    c_sum += float(core[j]) * (band_top[_lv] + band_bottom[_lv]) / 2
+            for j, _lv in pre_links:
+                w_sum += float(core[j])
+                c_sum += float(core[j]) * (band_top[_lv] + band_bottom[_lv]) / 2
             if w_sum:
-                center_px[pre_i] = c_sum / w_sum
+                center_px[node_id[("pre",)]] = c_sum / w_sum
         # Convert pixels to the 0..1 fractions Plotly expects (clamped just inside the edges).
         return {
-            "ky": ky_t, "core": core_all, "D": D, "H_s": H_s, "band_n": len(band_h),
+            "ky": ky_t, "core": sd["core_all"], "D": D, "H_s": H_s, "band_n": len(fr["band_h"]),
             "node_y": [min(max(c / H_s, 0.001), 0.999) for c in center_px],
-            "domain_top": H_s / P_H,                          # Plotly wants the sankey's height as a FRACTION of the plot area
-            "chart_h": P_H + MARGIN_T + MARGIN_B,
+            "domain_top": H_s / fr["P_H"],                    # Plotly wants the sankey's height as a FRACTION of the plot area
+            "chart_h": fr["chart_h"],
         }
 
     SCALE_MODES = ("log", "ln", "cbrt", "sqrt", "none")
@@ -449,14 +465,13 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     # taller than the window). Each is: chart height in pixels, width of the invisible helper ribbon, box positions
     # and the sankey's share of the plot height.
     fit_packs = []
-    _lay0 = layout_for(fit_base, 1.0)                         # the smallest chart there can be
-    _target = float(_lay0["chart_h"])
+    _target = float(frame_for(fit_base, 1.0)["chart_h"])     # the smallest chart there can be
     while _target < 4500:                                     # targets 1.8% apart (a tall window, or a zoomed out chart, can need this much)
         # the tallest box height whose chart is not taller than the target (the chart height only grows with it)
         _lo, _hi = 1.0, 3000.0
         for _ in range(22):
             _mid = (_lo + _hi) / 2
-            if layout_for(fit_base, _mid)["chart_h"] <= _target:
+            if frame_for(fit_base, _mid)["chart_h"] <= _target:
                 _lo = _mid
             else:
                 _hi = _mid
@@ -628,18 +643,20 @@ def step6_draw_chart(ctx: Context) -> None:
     # off their column and off the frozen month names.
     # Header text above the Pre column (company count + "created before <start>"). The bucket's name above it is
     # a frozen row that the page adds, so it is kept in the annotation's "name" (the saved picture puts it back).
+    # (They are collected and given to Plotly in one go: adding them one at a time re-checks the whole list every time.)
+    annotations, shapes = [], []
     if OFF:
-        fig.add_annotation(x=float(xs_col[0]), y=1.0, xref="paper", yref="paper", xanchor="center", yanchor="bottom",
-                           showarrow=False, align="center",
-                           name=cfg.pre_name,
-                           text=f"{n_pre:,} companies<br>created before<br>{start:%b %Y}")
+        annotations.append(dict(x=float(xs_col[0]), y=1.0, xref="paper", yref="paper", xanchor="center", yanchor="bottom",
+                                showarrow=False, align="center",
+                                name=cfg.pre_name,
+                                text=f"{n_pre:,} companies<br>created before<br>{start:%b %Y}"))
         # the same name again under the chart (name only, no counts)
-        fig.add_annotation(x=float(xs_col[0]), y=0, xref="paper", yref="paper", xanchor="center", yanchor="top", yshift=-8,
-                           showarrow=False, align="center", text=f"<b>{cfg.pre_name}</b>")
+        annotations.append(dict(x=float(xs_col[0]), y=0, xref="paper", yref="paper", xanchor="center", yanchor="top", yshift=-8,
+                                showarrow=False, align="center", text=f"<b>{cfg.pre_name}</b>"))
         # a faint dotted vertical guide line through the Pre column
-        fig.add_shape(type="line", xref="paper", yref="paper", layer="below",
-                      x0=float(xs_col[0]), x1=float(xs_col[0]), y0=0, y1=0.97,
-                      line=dict(color="#c9c9c9", width=1, dash="dot"))
+        shapes.append(dict(type="line", xref="paper", yref="paper", layer="below",
+                           x0=float(xs_col[0]), x1=float(xs_col[0]), y0=0, y1=0.97,
+                           line=dict(color="#c9c9c9", width=1, dash="dot")))
     # Header above every month: new companies, carried-over companies, total. The month name above these counts
     # is a frozen row that the page adds (see placeMonthRow in the page code), so it is not part of this text; it
     # is kept in the annotation's "name" so the saved picture can put it back. The month name is also written at
@@ -650,20 +667,21 @@ def step6_draw_chart(ctx: Context) -> None:
         existed_before = (snap[:, k - 1] != NONE) if k else pre_mask
         total = int(exists_now.sum())
         n_new = int((exists_now & ~existed_before).sum())     # exist now but did not before = created this month
-        fig.add_annotation(x=float(xs_col[k + OFF]), y=1.0, xref="paper", yref="paper", xanchor="center", yanchor="bottom",
-                           showarrow=False, align="center",
-                           name=col_labels[k],
-                           text=f"+{n_new:,} new<br>{total - n_new:,} {CARRIED_LABEL}<br>{total:,} total")
+        annotations.append(dict(x=float(xs_col[k + OFF]), y=1.0, xref="paper", yref="paper", xanchor="center", yanchor="bottom",
+                                showarrow=False, align="center",
+                                name=col_labels[k],
+                                text=f"+{n_new:,} new<br>{total - n_new:,} {CARRIED_LABEL}<br>{total:,} total"))
         # the month name again at the bottom of the chart (name only, without the counts above)
-        fig.add_annotation(x=float(xs_col[k + OFF]), y=0, xref="paper", yref="paper", xanchor="center", yanchor="top", yshift=-8,
-                           showarrow=False, align="center",
-                           text=f"<b>{col_labels[k]}</b>" + "".join(
-                               f'<br><span style="color:#B5460F">{d.month}/{d.day}: {txt}</span>'
-                               for d, txt in MARKED_DATES if d.strftime("%b %Y") == col_labels[k]))
+        annotations.append(dict(x=float(xs_col[k + OFF]), y=0, xref="paper", yref="paper", xanchor="center", yanchor="top", yshift=-8,
+                                showarrow=False, align="center",
+                                text=f"<b>{col_labels[k]}</b>" + "".join(
+                                    f'<br><span style="color:#B5460F">{d.month}/{d.day}: {txt}</span>'
+                                    for d, txt in MARKED_DATES if d.strftime("%b %Y") == col_labels[k])))
         # dotted vertical guide line through the month column
-        fig.add_shape(type="line", xref="paper", yref="paper", layer="below",
-                      x0=float(xs_col[k + OFF]), x1=float(xs_col[k + OFF]), y0=0, y1=0.97,
-                      line=dict(color="#c9c9c9", width=1, dash="dot"))
+        shapes.append(dict(type="line", xref="paper", yref="paper", layer="below",
+                           x0=float(xs_col[k + OFF]), x1=float(xs_col[k + OFF]), y0=0, y1=0.97,
+                           line=dict(color="#c9c9c9", width=1, dash="dot")))
+    fig.update_layout(annotations=annotations, shapes=shapes)
 
     # --- values handed to the later steps ---
     ctx.update(
