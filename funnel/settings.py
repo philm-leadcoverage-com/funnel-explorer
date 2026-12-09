@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 
@@ -285,7 +285,7 @@ MIN_WIDTH_SHARE = 0.02    # no ribbon is drawn thinner than this share of the wi
 COUNT_BACKFILL_AS_MOVE = False
 
 # The Random success button picks a charted company that
-#   * is NOW in the OPP or CUSTOMER bucket,
+#   * is NOW in the OPP or CUSTOMER bucket, or in a deal pipeline stage (any stage except Closed Lost) in the latest month,
 #   * was not always there: it STARTED below MQL (as a Subscriber or Lead, not created at MQL or SQL),
 #   * PASSED THROUGH AT LEAST ONE of MQL or SQL (it does not need both),
 #   * is not in Other now (a visit to Other and back is fine), and
@@ -297,7 +297,7 @@ COUNT_BACKFILL_AS_MOVE = False
 # its Opp date (HubSpot stamps the stages it jumped over). A date at the HubSpot backfill minute is not a real move
 # (unless COUNT_BACKFILL_AS_MOVE is True). (Created recently = probably still a plain Subscriber, which makes a dull
 # example.) The plain Random button is NOT limited by any of this: it can pick any charted company.
-RANDOM_CREATED_BEFORE = "2026-09-01"
+RANDOM_CREATED_BEFORE = date.today().replace(day=1).isoformat()   # the first day of the current month (built on Jan 1 or Jan 31: Dec and earlier; on Dec 31: Nov and earlier)
 
 # MIN_COL_PX: every month gets at least this many pixels of width. If the months do not
 # fit on a normal screen the chart becomes wider than the window and scrolls sideways.

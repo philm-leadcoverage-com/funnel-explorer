@@ -31,6 +31,7 @@ class Context:
     variant_dims: Any = None
     kind_cache: Any = None                        # company row -> "success" / "qualified" / "" (shared by every variant)
     deals: Any = None                             # the deals export (funnel/deals.py), None = no deal pipeline
+    pipe_now: Any = None                          # company row -> True when it sits in an open or won deal stage in the latest month (random_kind)
     open_snap: Any = None                         # the month-end table with the deal stages in it (funnel/dealflow.py)
     deal_idx: Any = None
     deal_pos: Any = None

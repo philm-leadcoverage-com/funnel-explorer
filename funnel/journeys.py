@@ -13,13 +13,29 @@ from .settings import (
 )
 
 
+def in_deal_pipeline_now(ctx: Context, i: int) -> bool:
+    """Is the company in a deal pipeline stage in the latest month (a stage that is not Closed Lost)?
+
+    Needs the deals export; without it nobody is. Remembered in ``ctx.pipe_now``.
+    """
+    if ctx.open_snap is None or not ctx.deals:
+        return False
+    if ctx.pipe_now is None:
+        nlife = len(ctx.BUCKET_KEYS)
+        kinds = {s["id"]: s["kind"] for s in ctx.deals.stages}
+        last = ctx.open_snap[:, ctx.K - 1]
+        ctx.pipe_now = {int(ctx.all_idx[r]) for r in range(len(last))
+                        if int(last[r]) >= nlife and kinds.get(int(last[r]), "lost") != "lost"}
+    return i in ctx.pipe_now
+
+
 def random_kind(ctx: Context, i: int) -> str:
     """Which Random button a company fits: ``"success"``, ``"qualified"`` or ``""`` (neither).
 
     This is the ONE rule behind the Random success and Random qualified lead buttons and behind the Show only
     successes and Show only qualified leads choices of the Show/Hide menu (see ``is_success_company`` and
     ``is_qualified_lead_company``): the company was created before RANDOM_CREATED_BEFORE and is not in Other now, and
-    then either is NOW Opp or Customer and passed through MQL or SQL, or is NOW MQL or SQL and was a Subscriber or Lead.
+    then either is NOW Opp, Customer or in a deal pipeline stage (not Closed Lost) and passed through MQL or SQL, or is NOW MQL or SQL and was a Subscriber or Lead.
     The answer does not depend on which companies are charted, so it is remembered in ``ctx.kind_cache``.
     """
     cache = ctx.kind_cache
@@ -34,7 +50,7 @@ def random_kind(ctx: Context, i: int) -> str:
     if created < pd.Timestamp(ctx.cfg.random_before) and current >= sub:
         backfill = None if COUNT_BACKFILL_AS_MOVE else ctx.BACKFILL
         events = stamped_events(i, ctx.stage_dates, ctx.STAGE_LEVEL, backfill)
-        if current >= opp:
+        if current >= opp or in_deal_pipeline_now(ctx, i):
             if is_success_company(created, events, current, sub, mql, sql, other):
                 kind = "success"
         elif is_qualified_lead_company(created, events, current, sub, lead, mql, sql, other):
