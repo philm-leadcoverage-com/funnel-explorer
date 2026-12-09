@@ -22,7 +22,7 @@ Every run writes into its OWN new folder, so an older run is never overwritten o
 and that folder holds:
   index.html                        The password screen with the whole dashboard (headings, chart,
                                     ALL the company data) encrypted inside it with PASSWORD
-                                    (about 10 MB for 34,000 companies).
+                                    (a few MB for 34,000 companies; see "HOW THE PAGE IS KEPT SMALL" below).
   assets/funnel.js, funnel.css      The page's code and styles, minified. They contain NO company
   assets/plotly.min.js              data, the page hands the data to them at run time. They are
                                     NOT password protected. plotly.min.js is the public Plotly library.
@@ -340,15 +340,15 @@ THE SHOW/HIDE MENU opens with Hide downward movement ticked. Hide Other, Hide Pr
 position, so a renamed PRE_BUCKET_NAME still works) and Hide excluded companies (ticked by default) change which
 companies are charted, so the build prepares one finished page per combination of those flags (funnel/variants.py)
 and switching swaps pages, keeping the company, zoom, dates, scale and hides. Only the flags that matter for the data
-are built. The page is therefore much larger (about 20 MB for a 33,000 company export) and the build takes
-longer (about 30 seconds). Show everything also shows the excluded companies.
+are built. The page is therefore larger and the build takes
+longer (see "HOW THE PAGE IS KEPT SMALL"). Show everything also shows the excluded companies.
 
 SHOW ONLY SUCCESSES and SHOW ONLY QUALIFIED LEADS (Show/Hide menu) use exactly the rule of the Random success and Random
 qualified lead buttons (random_kind in funnel/journeys.py, which the page's Random buttons use too; the
 RANDOM_CREATED_BEFORE cut-off applies, so companies created after it are not kept). They are extra variants (key letter
 m: n, s or q), mutually exclusive, and Hide Other is not combined with them (these companies are never in Other).
 Each adds up to four more versions of the page (Pre and Excluded still combine), so the file and the build time grow
-(about 16 versions, 40 MB and 45 seconds for a 33,000 company export).
+(see "HOW THE PAGE IS KEPT SMALL" for measured sizes and times).
 
 THE TOOLBAR BUTTONS each carry a small line icon (inline SVG drawn in the button's text colour: the drop-down icons are
 in the ICONS table in funnel.js, the others sit in page.html). The Help button reads "Help" (its tooltip says Help / Info),
@@ -414,6 +414,21 @@ tests for this before saving. If the protection is on, it saves an SVG picture i
 (a vector drawing built from text and the chart's own drawing, no logo; open it in any browser).
 To get a PNG anyway: when Firefox asks about "canvas data" choose Allow and use Export > Image
 again (press Export), switch the protection off for this page, or use Chrome or Edge.
+
+HOW THE PAGE IS KEPT SMALL AND THE BUILD FAST
+---------------------------------------------
+* The company data that is the same in every version (name, domain, Record ID, created date, details, logo, the shared text
+  list) is stored ONCE in index.html, encrypted with the same password, and every version only adds its own columns (month-end
+  path, why a company is not charted, success flags and so on). The password screen unpacks the shared part the first time a
+  version opens and keeps it as text, so every page gets its own copy (anonymize changes that copy only, and Show real data
+  brings the real values back). Python: static part in funnel/search_index.py (_static_part), page.py (seal), lock.html;
+  JavaScript: the start of funnel.js.
+* Work that does not depend on the Show/Hide choices is done once for the whole run: the date parsing of the deals export, the
+  start-date split of the companies, every company's journey, the detail columns and logos, the agency logo download, the static
+  part of every deal record, and the ribbon scale numbers behind the layouts (the "fit" scale asks for thousands of layouts).
+* Test with a 35,000 company export, 41 versions of the chart, on a 2 core test machine: the build took about 25 seconds and
+  index.html was about 6 MB; before these changes it took about 111 seconds and index.html was about 107 MB. The chart, the
+  numbers and every company row came out identical (compared version by version). Your times and sizes will differ.
 
 SECURITY NOTES
 --------------
@@ -542,9 +557,8 @@ a deal never makes a company an Opportunity and a closed-won deal never makes it
 draws the temporary companies made from deals that match no company. The first deal is the pink line, other
 deals are teal. The Help section in the page ("Deal Pipeline") has the full list of rules and menu items.
 
-Size: each version of the page is a full copy, and every version also has an "open deal pipeline" twin for the usual
-combinations. A full build with deals is larger and slower than one without (about 100 MB and a minute or two for a
-33,000 company account; the Deals without connected companies copies add about 15 MB). Choosing Hide Pre-LeadCoverage or Show excluded while the deal pipeline is open closes the deal
+Size: every version also has an "open deal pipeline" twin for the usual combinations. A full build with deals is larger
+and slower than one without (see "HOW THE PAGE IS KEPT SMALL"). Choosing Hide Pre-LeadCoverage or Show excluded while the deal pipeline is open closes the deal
 flow, because those combinations have no open version.
 
 CODE CHECKS (for anyone who changes the script)
