@@ -563,3 +563,7 @@ When the deals export has HubSpot's own links ("Associated Company IDs (Primary)
 ## Automatic file choice
 
 When the script starts without a file on the command line, it scans the input folder and fills in both file boxes. It looks at `.csv` files with "compan" (company, companies) or "deal" in the name, checks that each has the columns of a real companies or deals export, and takes the newest of each by file creation date. The deals file must be for the same account: its associated company IDs (or company names) must be found in the companies file. If the newest deals file is for another account, older ones are tried; if none fits, the deals box stays empty. The companies file always has priority. What was chosen, and what was skipped, is shown in the setup window and printed in the terminal. You can still change either box.
+
+## Anonymize all data
+
+The Clear menu (the arrow) ends with "Anonymize all data". It redacts company, client and deal names, deal stage and pipeline names, owners, sources, domains, Record IDs and amounts (capitals X, lower case x, numbers #, punctuation -), removes logos and every link, calls the credit line "Created by an external agency" (no e-mail), and renames Pre-LeadCoverage to Pre-Engagement and HubSpot to CRM. Dates and stage movement stay. It is temporary: it lives in the open page only, survives view switches and Clear, and "Show real data" undoes it. Count-like values (such as Number of Associated Deals) stay as they are.
