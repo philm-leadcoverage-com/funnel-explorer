@@ -13,12 +13,13 @@ funnel/clients.py. The full guide is in README.md.
 """
 from __future__ import annotations
 
+import builtins
 import importlib
 import sys
 
 # The script uses f-strings, pandas 2+/3 and numpy 2: Python 3.9 is the practical floor.
 if sys.version_info < (3, 9):  # noqa: UP036 - kept on purpose: it gives a friendly message on an old Python
-    raise SystemExit(
+    raise builtins.SystemExit(
         f"This script needs Python 3.9 or newer, but you are running "
         f"{sys.version_info.major}.{sys.version_info.minor}. Install a newer Python and try again."
     )
@@ -28,13 +29,13 @@ try:
     import numpy  # noqa: F401  (only checked here; the real imports are in the funnel package)
     import pandas  # noqa: F401
     import plotly.graph_objects  # noqa: F401
-except ImportError as _import_error:
+except builtins.ImportError as _import_error:
     # Work out which of the three are missing, so the message can list them all at once.
     _missing_packages = []
     for _package in ("numpy", "pandas", "plotly"):
         try:
             importlib.import_module(_package)  # just try to load it; we only care if it fails
-        except ImportError:
+        except builtins.ImportError as _import_error2:
             _missing_packages.append(_package)
     if not _missing_packages:
         raise  # some other import problem: show the real error

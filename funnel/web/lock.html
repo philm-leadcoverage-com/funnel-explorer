@@ -24,12 +24,54 @@
   <div id="msg"></div>
 </div>
 <script>
-// The encrypted page, as Base64 text: 16 bytes salt + 12 bytes nonce + ciphertext (with its
-// 16-byte authentication tag at the end). Python builds it in exactly this order.
-var PAYLOAD = "__PAYLOAD__";
+// The page comes in several versions: the chart built for each combination of the Show/Hide choices that change the
+// list of companies (Other, Pre-LeadCoverage, Excluded). PAYLOADS maps a version's name to its text in Base64: a
+// 12-byte nonce, then the ciphertext (with its 16-byte authentication tag at the end) of the page, compressed with
+// raw deflate. SALT is the 16-byte salt of the key, shared by all versions. Python builds it all in this order.
+var SALT = "__SALT__";
+var DEFAULT_KEY = "__DEFAULT__";
+var PAYLOADS = __PAYLOADS__;
+// The company columns every version shares (sealed like a page); the first version to open unpacks them into window.__funnelRows.
+var COMMON = __COMMON__;
 // The number of PBKDF2 rounds; it must equal the number Python used to make the key.
 var ITER = __ITER__;
+// true = the page has no password: it opens by itself (the key is made from the word "open").
+var AUTO = __AUTO__;
 var msg = document.getElementById("msg");
+var theKey = null;       // the key made from the password (it stays here so the page can ask for another version)
+
+/** Base64 text -> bytes. */
+function bytesOf(text) {
+  var bin = atob(text), raw = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) raw[i] = bin.charCodeAt(i);
+  return raw;
+}
+
+/** Decrypt and unpack one sealed text (AES-GCM, then raw deflate). */
+async function unseal(sealed) {
+  var raw = bytesOf(sealed);
+  // AES-GCM decryption also checks the data was not altered; a wrong key throws an error here.
+  var packed = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, theKey, raw.slice(12));
+  // Unpack (raw deflate) with the browser's own decompressor.
+  var stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+}
+
+/**
+ * Decrypt and unpack one version of the page and put it in place of the current page. The finished page calls this
+ * (as window.__funnelOpen) when a Show/Hide choice needs another version of the chart.
+ * @param {string} name The name of the version (a key of PAYLOADS).
+ */
+async function openVersion(name) {
+  if (window.__funnelRows === undefined) window.__funnelRows = await unseal(COMMON);   // kept as TEXT: each page parses its own copy
+  var html = await unseal(PAYLOADS[name]);
+  // Replace this whole page with the decrypted one.
+  document.open(); document.write(html); document.close();
+}
+window.__funnelOpen = openVersion;
+// true when this build holds the named version (some combinations have no open-deal-flow twin, to keep the file small).
+window.__funnelHas = function (name) { return Object.prototype.hasOwnProperty.call(PAYLOADS, name); };
+
 /**
  * Try to decrypt the hidden page with the typed password.
  * Any failure (wrong password, damaged data) shows "Incorrect password.".
@@ -44,22 +86,19 @@ async function unlock() {
       msg.textContent = "This page must be opened over https:// (or from a local file).";
       return;
     }
-    // Base64 text -> bytes, then split into salt, nonce and encrypted data.
-    var bin = atob(PAYLOAD), raw = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) raw[i] = bin.charCodeAt(i);
-    var salt = raw.slice(0, 16), iv = raw.slice(16, 28), data = raw.slice(28);
+    if (!window.DecompressionStream) {
+      msg.style.color = "#b91c1c";
+      msg.textContent = "This browser is too old for this page. Please use a current Chrome, Edge, Firefox or Safari.";
+      return;
+    }
     var enc = new TextEncoder();
     // Turn the typed password into a key: PBKDF2 with SHA-256 and the same salt/rounds as Python.
-    var base = await crypto.subtle.importKey("raw", enc.encode(document.getElementById("pw").value),
+    var base = await crypto.subtle.importKey("raw", enc.encode(AUTO ? "open" : document.getElementById("pw").value.replace(/[\u200B-\u200D\uFEFF]/g, "").trim()),
                                              "PBKDF2", false, ["deriveKey"]);
-    var key = await crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt: salt, iterations: ITER, hash: "SHA-256" }, base,
+    theKey = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: bytesOf(SALT), iterations: ITER, hash: "SHA-256" }, base,
       { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
-    // AES-GCM decryption also checks the data was not altered; a wrong key throws an error here.
-    var plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, key, data);
-    var html = new TextDecoder().decode(plain);
-    // Replace this whole page with the decrypted one.
-    document.open(); document.write(html); document.close();
+    await openVersion(DEFAULT_KEY);
   } catch (e) {
     msg.style.color = "#b91c1c";
     msg.textContent = "Incorrect password.";
@@ -68,5 +107,6 @@ async function unlock() {
 // Open on a click of the button or on pressing Enter in the password box.
 document.getElementById("go").addEventListener("click", unlock);
 document.getElementById("pw").addEventListener("keydown", function (e) { if (e.key === "Enter") unlock(); });
+if (AUTO) unlock();
 </script>
 </body></html>
