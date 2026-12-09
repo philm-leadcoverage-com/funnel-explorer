@@ -120,6 +120,8 @@ class Context:
     band_colors: Any = None                       # box color per level id (None = the settings' BAND_COLORS)
     ever_extra: Any = None                        # per charted company: {level id: first moment} of deal stages
     label_hook: Any = None                        # function (month, level, here, ever) -> box label text, or None
+    form_map: Any = None                          # open chart: deal stage id -> the id of its pipeline's summary box (the collapsed form)
+    pipe_levels: Any = None                       # open chart: the summary box id of every pipeline
     flow_level: Any = None                        # level id of the one "Deal flow" box of the closed chart (None = no such box)
     strip_below: Any = None                       # level id whose band gets a gap of strip_px below it (closed deal strip)
     strip_px: Any = 0
