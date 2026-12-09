@@ -1416,7 +1416,7 @@ window.__fs = function (DATA) {
    * Build the text that the Copy funnel button copies.
    * @return {string} One block per month, separated by a blank line.
    */
-  function funnelText(only) {
+  function everTable() {
     var K = MONTHS.length, S = STAGE.length, ever = [], s, k;
     for (s = 0; s < S; s++) { ever.push([]); for (k = 0; k < K; k++) ever[s].push(0); }
     // count each company in the month it FIRST reached each stage (row field 11), then add the months up
@@ -1426,6 +1426,37 @@ window.__fs = function (DATA) {
       for (var st = 0; st < S; st++) if (first[st] >= 0 && first[st] < K) ever[st][first[st]]++;
     });
     for (s = 0; s < S; s++) for (k = 1; k < K; k++) ever[s][k] += ever[s][k - 1];
+    return ever;
+  }
+
+  /**
+   * The funnel numbers as table rows: Month, Section, Stage, Companies, New companies, Deals, New deals (newest month first).
+   * @param {Array} only Which months (true/false per month).
+   * @return {Array<Array>} The rows (blank text where there is no value).
+   */
+  function funnelRows(only) {
+    var K = MONTHS.length, S = STAGE.length, ever = everTable(), out = [], s, k;
+    var plain = function (t) { return String(t).replace(COPY_ICONS, "").replace(/\s+/g, " ").trim(); };
+    for (k = K - 1; k >= 0; k--) {
+      if (only && !only[k]) continue;
+      for (s = 0; s < S; s++) {
+        if (!COPY_NAMES[s]) continue;
+        out.push([MONTHS[k], "Funnel", COPY_NAMES[s], ever[s][k], k > 0 ? ever[s][k] - ever[s][k - 1] : "", "", ""]);
+      }
+      if (DEALS && copyDeals && DEALS.everCompanies) {
+        DEALS.levels.forEach(function (lv, x) {
+          var co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
+          if (!co && !de) return;
+          out.push([MONTHS[k], plain(DEALS.pipes[lv.pipe].name), plain(lv.name), co, k > 0 ? co - DEALS.everCompanies[k - 1][x] : "",
+                    de, k > 0 ? de - DEALS.everDeals[k - 1][x] : ""]);
+        });
+      }
+    }
+    return out;
+  }
+
+  function funnelText(only) {
+    var K = MONTHS.length, S = STAGE.length, ever = everTable(), s, k;
     var blocks = [];
     for (k = K - 1; k >= 0; k--) {                         // newest month first
       if (only && !only[k]) continue;                      // a month that was not asked for
@@ -1471,7 +1502,7 @@ window.__fs = function (DATA) {
   }
 
   // What to copy: null = only the newest month (the default); otherwise {id, text, lo, hi} (lo null = every month).
-  var copyNow = null, copyMsg = "", copyMenu = null, copyDeals = true;      // copyDeals: the Copy funnel check box "Copy with deals"
+  var copyNow = null, copyMenu = null, copyDeals = true;      // the Funnel export: its months, the menu, and the check box that adds the deal stages
 
   /** Which months a copy choice covers, as an array of true/false per month (null = every month). */
   function copyMonths(spec) {
@@ -1482,26 +1513,11 @@ window.__fs = function (DATA) {
     return only;
   }
 
-  /** Copy the funnel text of a choice and flash "Copied!" on the button. */
-  function copyFunnel(spec) {
-    var text = funnelText(copyMonths(spec));
-    var done = function (ok) {
-      copyMsg = ok ? "Copied!" : "Copy failed";
-      copyMenu.refresh();
-      setTimeout(function () { copyMsg = ""; copyMenu.refresh(); }, 1500);
-    };
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(copyOldWay(text)); });
-    } else {
-      done(copyOldWay(text));
-    }
-  }
-
   // ---- the camera button: save a picture of the page ----
   // The picture is built here in the browser (no extra library): the page heading and notes, the
   // selected company's panel (with its logo when the logo's server allows it), and the chart with
   // the pink highlight on top. The search box and buttons are left out.
-  var snapBtn = document.getElementById("snap"), snapMsg = document.getElementById("snapmsg");
+  var snapMsg = document.getElementById("snapmsg");
   var snapBusy = false;                      // true while a picture is being made (ignores double clicks)
 
   /**
@@ -2010,7 +2026,6 @@ window.__fs = function (DATA) {
     snapBusy = false;
     refit();                                           // the window may have changed while the picture was made
   }
-  snapBtn.addEventListener("click", takeSnapshot);
 
   // ---- moving around the chart: the compass arrows and the starting position ----
   // The chart scrolls inside the "scroller" box (both scroll bars are always shown). The four compass arrows
@@ -3511,11 +3526,21 @@ window.__fs = function (DATA) {
   });
   custTo.value = MONTHS.length - 1;
 
-  // The Copy funnel menu: the same periods as Dates (plus Current month, the default, and All months).
+  // ---- The Export menu: choose a FORMAT (clipboard, CSV, TXT, MD, image) and WHAT (the funnel numbers, or the detailed list of
+  // companies), then press Export. Nothing is exported until Export is pressed. ----
+  var expFormat = "clip", expWhat = "funnel", expPipes = {}, expMsg = "";
+  var FORMATS = [["clip", "Copy to Clipboard", "Copy as text"], ["csv", "CSV", "A .csv file, one company per line"], ["txt", "TXT", "A .txt file with the same text as the clipboard"],
+                 ["md", "MD", "A .md file with a table"], ["img", "Image", "A picture of the page, the same as the old camera button"]];
+  var WHATS = [["funnel", "Funnel", "The funnel numbers month by month"],
+               ["success", "Detailed Success", "Every company that matches Random success, Customer first, then deal stages, then Opportunity"],
+               ["ql", "Detailed Qualified Leads", "Every company that matches Random qualified lead, newest first"],
+               ["both", "Detailed Success + QL", "The success companies, then the qualified leads"]];
+
+  // the period of the Funnel export: the same periods as Dates, plus Current month (the default) and All months
   var cpBox = el("div", "ddcustom", "");
-  var cpFrom = monthPicker("Copy from month"), cpTo = monthPicker("Copy to month"), cpMsg = el("div", "ddmsg", "");
+  var cpFrom = monthPicker("Export from month"), cpTo = monthPicker("Export to month"), cpMsg = el("div", "ddmsg", "");
   cpTo.value = MONTHS.length - 1;
-  var cpApply = el("button", "ddapply", "Copy");
+  var cpApply = el("button", "ddapply", "Use these months");
   cpApply.type = "button";
   cpBox.appendChild(el("div", "ddcusthead", "Custom months"));
   var cpRow1 = el("label", "ddcustrow", "From"), cpRow2 = el("label", "ddcustrow", "To");
@@ -3523,59 +3548,208 @@ window.__fs = function (DATA) {
   cpBox.appendChild(cpRow1); cpBox.appendChild(cpRow2);
   cpBox.appendChild(cpApply); cpBox.appendChild(cpMsg);
 
-  /** Copy the custom range when it holds at least one month of the chart. */
+  /** Use the custom range for the Funnel export when it holds at least one month of the chart. */
   function copyCustom() {
     var lo = monthFirstDay(cpFrom), hi = monthLastDay(cpTo);
     if (lo > hi) { cpMsg.textContent = "The first month is after the last month."; return; }
     cpMsg.textContent = "";
     copyNow = { id: "custom", text: rangeText(lo, hi), lo: lo, hi: hi };
-    copyFunnel(copyNow);
-    copyMenu.close(true);
+    copyMenu.refresh();
   }
   cpApply.addEventListener("click", copyCustom);
   [cpFrom, cpTo].forEach(function (inp) {
     inp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); copyCustom(); } });
   });
 
-  copyMenu = makeMenu(document.getElementById("copymenu"), {
+  /** Put text on the clipboard (the modern way, or the old textarea way). */
+  function toClipboard(text, done) {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(copyOldWay(text)); });
+    } else done(copyOldWay(text));
+  }
+
+  /** Save text as a file download. */
+  function saveText(text, ext, mime) {
+    var blob = new Blob([ext === "csv" ? "﻿" + text : text], { type: mime + ";charset=utf-8" });
+    var url = URL.createObjectURL(blob), link = document.createElement("a");
+    link.href = url; link.download = exportFileName(ext);
+    document.body.appendChild(link); link.click(); document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    return link.download;
+  }
+
+  /** A file name: the page heading, what was exported and today's date. */
+  function exportFileName(ext) {
+    var headingEl = document.querySelector("#head h1");
+    var heading = (headingEl && headingEl.textContent) || "Funnel Tracking";
+    var what = expWhat === "funnel" ? "funnel" : expWhat === "success" ? "detailed success" : expWhat === "ql" ? "detailed qualified leads" : "detailed success and QL";
+    var d = new Date(), two = function (n) { return (n < 10 ? "0" : "") + n; };
+    var stamp = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
+    return (heading + " - " + what + " - " + stamp).replace(/[\\\/:*?"<>|]+/g, "-").slice(0, 120) + "." + ext;
+  }
+
+  /** CSV text of a table. */
+  function toCSV(headers, body) {
+    var q = function (v) { v = v === null || v === undefined ? "" : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    return [headers].concat(body).map(function (r) { return r.map(q).join(","); }).join("\r\n");
+  }
+
+  /** Markdown table of a table. */
+  function toMD(headers, body) {
+    var q = function (v) { return (v === null || v === undefined ? "" : String(v)).replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>"); };
+    var lines = ["| " + headers.map(q).join(" | ") + " |", "| " + headers.map(function () { return "---"; }).join(" | ") + " |"];
+    body.forEach(function (r) { lines.push("| " + r.map(q).join(" | ") + " |"); });
+    return lines.join("\n");
+  }
+
+  /**
+   * The companies of a Detailed export, in order: Customer first, then the deal pipeline stages (highest stage first), then
+   * Opportunity, then (for the qualified leads) SQL and MQL. Inside a group the newest stage entry comes first.
+   * @param {string} what "success", "ql" or "both".
+   * @return {Array<Object>} {i, group, pipeline, stage, order, since}
+   */
+  function detailedList(what) {
+    var out = [], cust = 6, rkOf = function (l) { return DATA.rank && DATA.rank[l] !== undefined ? DATA.rank[l] : l; };
+    var lifeName = function (l) { return COPY_NAMES[l] || STAGE[l] || "Stage " + l; };
+    rows.forEach(function (r, i) {
+      if (r[6]) return;                                   // not on the chart
+      var isS = r[10] === 1, isQ = r[17] === 1;
+      if (!((what !== "ql" && isS) || (what !== "success" && isQ))) return;
+      var lvl = r[20], pl = r[19] === undefined ? -1 : r[19], g, pipe = "", stage, order;
+      if (isS) {
+        if (lvl === cust) { g = "Customer"; stage = lifeName(cust); order = [0, 0]; }
+        else if (pl >= 0 && LVL[pl]) {
+          pipe = DEALS.pipes[LVL[pl].pipe].name; stage = LVL[pl].name; g = pipe + " > " + stage;
+          if (expPipes[LVL[pl].pipe] === false) return;   // that pipeline is unticked
+          order = [1, -rkOf(pl)];
+        } else { g = lifeName(lvl); stage = g; order = [2, -lvl]; }
+      } else { g = lifeName(lvl); stage = g; order = [3, -lvl]; }
+      var since = r[8] || r[3] || "";
+      out.push({ i: i, group: g, pipeline: pipe, stage: stage, order: order, since: since });
+    });
+    out.sort(function (a, b) {
+      if (a.order[0] !== b.order[0]) return a.order[0] - b.order[0];
+      if (a.order[1] !== b.order[1]) return a.order[1] - b.order[1];
+      return a.since < b.since ? 1 : a.since > b.since ? -1 : 0;           // newest first
+    });
+    return out;
+  }
+
+  /** Every detail of one company: the raw value of every detail label (blank when missing). */
+  function detailValues(r) {
+    var byField = {}, d = r[12] || [];
+    for (var k = 0; k + 1 < d.length; k += 2) { var v = d[k + 1]; byField[d[k]] = typeof v === "number" ? DATA.strs[v] : v; }
+    return (DATA.detailLabels || []).map(function (_l, fi) { return byField[fi] === undefined ? "" : byField[fi]; });
+  }
+
+  /** The detailed companies as a table (headers, rows) and as text. */
+  function detailedTable(list) {
+    var maxDeals = 0;
+    list.forEach(function (c) { maxDeals = Math.max(maxDeals, (rows[c.i][18] || []).length); });
+    var headers = ["Group", "Pipeline", "Stage", "Name", "Domain", "Record ID", "Created", "Current stage", "Month-end path"].concat(DATA.detailLabels || []);
+    for (var n = 1; n <= maxDeals; n++) headers.push("Deal " + n, "Deal " + n + " details");
+    var body = list.map(function (c) {
+      var r = rows[c.i], m = infoModel(c.i), line = [c.group, c.pipeline, c.stage, r[0], r[1], r[2], r[3], stageSince(r),
+                                                    String(m.second).replace(/^Month-end path: /, "")].concat(detailValues(r));
+      var dl = r[18] || [];
+      for (var k = 0; k < maxDeals; k++) line.push(dl[k] !== undefined ? DEALS.deals[dl[k]][DEAL_F.name] : "", dl[k] !== undefined ? dealSummary(dl[k]) : "");
+      return line;
+    });
+    return { headers: headers, body: body };
+  }
+
+  function detailedText(list) {
+    return list.map(function (c) {
+      var m = infoModel(c.i), lines = [m.name + m.rest, "Group: " + c.group];
+      if (m.second) lines.push(m.second);
+      m.details.forEach(function (d) { lines.push(d[0] + ": " + d[1]); });
+      return lines.join("\n");
+    }).join("\n\n");
+  }
+
+  /** Flash a message on the Export button. */
+  function exportSay(text) {
+    expMsg = text; copyMenu.refresh();
+    setTimeout(function () { expMsg = ""; copyMenu.refresh(); }, 2200);
+  }
+
+  /** Do the export the menu is set to. */
+  function doExport() {
+    if (expFormat === "img") { takeSnapshot(); return; }
+    var text, table = null, count;
+    if (expWhat === "funnel") {
+      var only = copyMonths(copyNow);
+      if (expFormat === "csv" || expFormat === "md") {
+        table = { headers: ["Month", "Section", "Stage", "Companies", "New companies", "Deals", "New deals"], body: funnelRows(only) };
+        if (!DEALS || !copyDeals) { table.headers.length = 5; table.body = table.body.map(function (r) { return r.slice(0, 5); }); }
+      } else text = funnelText(only);
+      count = only.filter(Boolean).length + (only.filter(Boolean).length === 1 ? " month" : " months");
+    } else {
+      var list = detailedList(expWhat);
+      if (!list.length) { exportSay("No matching companies"); return; }
+      if (expFormat === "csv" || expFormat === "md") table = detailedTable(list); else text = detailedText(list);
+      count = list.length + (list.length === 1 ? " company" : " companies");
+    }
+    if (expFormat === "clip") { toClipboard(text, function (ok) { exportSay(ok ? "Copied " + count : "Copy failed"); }); return; }
+    if (expFormat === "csv") { saveText(toCSV(table.headers, table.body), "csv", "text/csv"); exportSay("Saved " + count + " (CSV)"); return; }
+    if (expFormat === "md") { saveText(toMD(table.headers, table.body), "md", "text/markdown"); exportSay("Saved " + count + " (MD)"); return; }
+    saveText(text, "txt", "text/plain"); exportSay("Saved " + count + " (TXT)");
+  }
+
+  var copyMenu = makeMenu(document.getElementById("copymenu"), {
     icon: "copy",
-    split: function () { copyFunnel(copyNow); },
-    face: function () { return copyMsg || "Copy: " + (copyNow ? copyNow.text : rangeNow ? "Dates view" : "Current month"); },
-    title: function () {
-      var n = copyMonths(copyNow).filter(Boolean).length;
-      return "Copy the funnel numbers as text (" + (copyNow ? copyNow.text : rangeNow ? "the months Dates shows: " + rangeNow.text : "the newest month only") + ", " + n + (n === 1 ? " month" : " months") + "). The arrow chooses the period.";
-    },
+    face: function () { return expMsg || "Export"; },
+    title: function () { return "Export: choose a format and what to export, then press the Export button at the bottom of the list"; },
     items: function () {
-      var K = MONTHS.length;
-      var list = [
-        { text: rangeNow ? "Same as Dates" : "Current month", note: rangeNow ? rangeNow.text : MONTHS[K - 1],
-          title: rangeNow ? "The months the Dates menu shows now (the default)" : "Only the newest month of the chart (the default)",
-          checked: copyNow === null, run: function () { copyNow = null; copyFunnel(null); } },
-        { text: "All months", note: K + (K === 1 ? " month" : " months"), title: "Every month of the chart",
-          checked: !!copyNow && copyNow.id === "all", run: function () { copyNow = { id: "all", text: "All months", lo: null, hi: null }; copyFunnel(copyNow); } },
-        { sep: true }
-      ];
-      datePresets().forEach(function (p) {
-        if (!p || p[2] === null) { if (!p) list.push({ sep: true }); return; }   // All months is already above
-        if (p[0] === "n1" && !rangeNow) return;                                  // This month is the same as Current month here
-        var n = monthsInside(p[2], p[3]);
-        list.push({ text: p[1], note: n ? n + (n === 1 ? " month" : " months") : "none on the chart",
-                    title: rangeText(p[2], p[3]), checked: !!copyNow && copyNow.id === p[0], disabled: n === 0,
-                    run: function () { copyNow = { id: p[0], text: p[1], lo: p[2], hi: p[3] }; copyFunnel(copyNow); } });
+      var list = [{ node: el("div", "ddcusthead", "Format") }];
+      FORMATS.forEach(function (f) {
+        list.push({ text: f[1], title: f[2], checked: expFormat === f[0], keepOpen: true, run: function () { expFormat = f[0]; } });
       });
-      cpBox.className = "ddcustom" + (copyNow && copyNow.id === "custom" ? " on" : "");
       list.push({ sep: true });
-      list.push({ node: cpBox });
-      if (DEALS) {
+      list.push({ node: el("div", "ddcusthead", expFormat === "img" ? "What (not used for an image)" : "What") });
+      WHATS.forEach(function (w) {
+        list.push({ text: w[1], title: w[2], checked: expWhat === w[0], disabled: expFormat === "img", keepOpen: true, run: function () { expWhat = w[0]; } });
+      });
+      if (expFormat !== "img" && expWhat === "funnel") {
         list.push({ sep: true });
-        list.push({ text: copyDeals ? "Copy with deals" : "Copy without deals", checked: copyDeals, keepOpen: true,
-                    title: "Tick to add the deal stages (companies and deals that have ever been in each) to the copied text; untick to copy the company funnel only",
-                    run: function () { copyDeals = !copyDeals; copyMenu.refresh(); } });
+        list.push({ node: el("div", "ddcusthead", "Funnel months") });
+        var K = MONTHS.length;
+        list.push({ text: rangeNow ? "Same as Dates" : "Current month", note: rangeNow ? rangeNow.text : MONTHS[K - 1], checked: copyNow === null, keepOpen: true,
+                    title: rangeNow ? "The months the Dates menu shows now (the default)" : "Only the newest month of the chart (the default)",
+                    run: function () { copyNow = null; } });
+        list.push({ text: "All months", note: K + (K === 1 ? " month" : " months"), checked: !!copyNow && copyNow.id === "all", keepOpen: true,
+                    run: function () { copyNow = { id: "all", text: "All months", lo: null, hi: null }; } });
+        datePresets().forEach(function (p) {
+          if (!p || p[2] === null) return;
+          if (p[0] === "n1" && !rangeNow) return;
+          var n = monthsInside(p[2], p[3]);
+          list.push({ text: p[1], note: n ? n + (n === 1 ? " month" : " months") : "none on the chart", title: rangeText(p[2], p[3]),
+                      checked: !!copyNow && copyNow.id === p[0], disabled: n === 0, keepOpen: true,
+                      run: function () { copyNow = { id: p[0], text: p[1], lo: p[2], hi: p[3] }; } });
+        });
+        cpBox.className = "ddcustom" + (copyNow && copyNow.id === "custom" ? " on" : "");
+        list.push({ node: cpBox });
+        if (DEALS) list.push({ text: "Include the deal stages", checked: copyDeals, keepOpen: true,
+                               title: "Tick to add the deal stages (companies and deals that have ever been in each) to the funnel export",
+                               run: function () { copyDeals = !copyDeals; } });
       }
+      if (expFormat !== "img" && expWhat !== "funnel" && DEALS) {
+        list.push({ sep: true });
+        list.push({ node: el("div", "ddcusthead", "Deal pipelines to include") });
+        DEALS.pipes.forEach(function (pp, n) {
+          list.push({ text: pp.name, checked: expPipes[n] !== false, keepOpen: true,
+                      title: "Untick to leave out the success companies that are in a stage of this pipeline now",
+                      run: function () { expPipes[n] = expPipes[n] === false; } });
+        });
+      }
+      list.push({ sep: true });
+      var go = el("button", "ddapply", "Export");
+      go.type = "button";
+      go.addEventListener("click", function () { copyMenu.close(true); doExport(); });
+      list.push({ node: go });
       return list;
     }
   });
-
   var rangeMenu = makeMenu(document.getElementById("datesmenu"), {
     icon: "dates",
     face: function () { return "Dates: " + (rangeNow ? rangeNow.text : "All"); },
