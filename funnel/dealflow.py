@@ -7,9 +7,9 @@ stages in it) and the per-deal tables the page needs.
 
 Rules for one company at one month end (``L`` = its lifecycle stage then):
   * L is Other, or the company does not exist yet: unchanged.
-  * L is Customer: Customer (and so is every month after the company's Closed Won month, WON_DEAL_COUNTS_AS_CUSTOMER). One of its deals has closed won but L is not Customer yet: the Closed Won stage of that deal.
-  * the FIRST month it has a deal (and L is not above Opportunity) it is drawn in Opportunity, so the ribbon runs
-    lifecycle stage -> Opportunity -> deal stage -> Customer.
+  * L is Customer: Customer. One of its deals has closed won but L is not Customer yet: the Closed Won stage of that deal.
+  * Opportunity and Customer come ONLY from the lifecycle stage: a deal never makes a company an Opportunity, and a closed
+    won deal never makes it a Customer (it sits in its Closed Won stage until HubSpot says Customer).
   * it has a deal that exists by then, and (L is Opportunity or the company never reached Opportunity before): the stage of
     its PINK deal. A company that went on to a lower stage after reaching Opportunity is drawn in that lower stage, so the
     ribbon from its deal stage to the lower stage shows the downward move.
@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 from .context import Context
-from .settings import OPEN_STRIP_PX, WON_DEAL_COUNTS_AS_CUSTOMER
+from .settings import OPEN_STRIP_PX
 
 
 def deal_kind_by_level(deals) -> dict:
@@ -86,8 +86,6 @@ def step4b_deal_positions(ctx: Context) -> None:
     for i, js in by_company.items():
         r = row_of[i]
         reached = False
-        entered = False                                       # the company has been drawn in Opportunity on its way into the deal flow
-        was_won = False                                       # an earlier month showed its Closed Won stage
         for k in range(K):
             life = int(snap[r, k])
             if life == NONE:
@@ -101,20 +99,11 @@ def step4b_deal_positions(ctx: Context) -> None:
             if life == CUST:
                 open_snap[r, k] = CUST
                 continue
-            if was_won and WON_DEAL_COUNTS_AS_CUSTOMER:       # the month after Closed Won the ribbon carries on into Customer
-                open_snap[r, k] = CUST
-                continue
             if won:                                           # the deal closed won but the company is not a Customer yet
                 open_snap[r, k] = int(pos[won[0], k])
-                was_won = True
-                entered = True
                 continue
             if life >= OPP or not reached:
-                if not entered:                               # lifecycle stage -> Opportunity -> deal stage -> Customer
-                    open_snap[r, k] = OPP
-                    entered = True
-                else:
-                    open_snap[r, k] = int(pos[pick_pink(here, pos, k, kinds, order), k])
+                open_snap[r, k] = int(pos[pick_pink(here, pos, k, kinds, order), k])
     ctx.open_snap = open_snap
     ctx.deal_idx = [j for j in range(n) if deals.company_row[j] in row_of]
     ctx.deal_pos = pos
