@@ -104,8 +104,7 @@ def build_page_and_write_files(ctx: Context) -> None:
 
     # One finished page for every variant (the default first). The password screen holds all of them: the page asks it
     # for another one when a Show/Hide choice that changes the company list is made.
-    pages = {key: inner_page(vctx) for key, vctx in ctx.variants.items()}
-    default_key = next(iter(pages))
+    default_key = next(iter(ctx.variants))
 
     # The password screen is public (anyone can open index.html), so its explanatory comments are
     # removed and its code and styles are minified (level 1 only: no renaming), and it gets the same
@@ -130,21 +129,33 @@ def build_page_and_write_files(ctx: Context) -> None:
     salt = secrets.token_bytes(16)
     # Password -> 32-byte key (PBKDF2-HMAC-SHA256, PBKDF2_ITERATIONS rounds).
     key = hashlib.pbkdf2_hmac("sha256", password.strip().strip("\u200b\u200c\u200d\ufeff").encode("utf-8"), salt, PBKDF2_ITERATIONS, dklen=32)
-    payloads = {}
-    for name, page_html in pages.items():
+    cipher = AESGCM(key)
+
+    def seal(text: str) -> str:
+        """Compress, encrypt and Base64 one text (a page, or the shared company columns)."""
         packer = zlib.compressobj(9, zlib.DEFLATED, -15)      # -15 = raw deflate, no header
-        packed = packer.compress(page_html.encode("utf-8")) + packer.flush()
+        packed = packer.compress(text.encode("utf-8")) + packer.flush()
         iv = secrets.token_bytes(12)
-        # blob = iv + encrypted page (AES-GCM appends its authentication tag to the end).
-        payloads[name] = base64.b64encode(iv + AESGCM(key).encrypt(iv, packed, None)).decode("ascii")
+        # blob = iv + encrypted text (AES-GCM appends its authentication tag to the end).
+        return base64.b64encode(iv + cipher.encrypt(iv, packed, None)).decode("ascii")
+
+    # (each page is built, sealed and dropped one at a time: all of them together would be hundreds of MB of text)
+    payloads = {name: seal(inner_page(vctx)) for name, vctx in ctx.variants.items()}
+    # The company columns that are the same in every version (name, domain, Record ID, details, logo ...) are stored ONCE,
+    # sealed the same way: the password screen unpacks them the first time a version opens and each page builds its rows
+    # from them. Without this every version would carry its own full copy.
+    static_cols = ctx.row_cache["static"]["cols"]
+    common = json.dumps({"s": sorted(static_cols), "cols": [static_cols[f] for f in sorted(static_cols)],
+                         "shared": ctx.row_cache["static"]["shared"]}, separators=(",", ":"))
     # Put the salt, the pages and their names into the password screen.
     final_html = (lock_template.replace("__SALT__", base64.b64encode(salt).decode("ascii"))
                   .replace("__DEFAULT__", default_key)
                   .replace("__PAYLOADS__", json.dumps(payloads))
+                  .replace("__COMMON__", json.dumps(seal(common)))
                   .replace("__ITER__", str(PBKDF2_ITERATIONS))
                   .replace("__AUTO__", "false" if cfg.password else "true"))
     if cfg.password:
-        print(f"      Page is password protected and encrypted ({len(pages)} version(s) of the chart inside)")
+        print(f"      Page is password protected and encrypted ({len(payloads)} version(s) of the chart inside)")
     else:
         print("      WARNING: no password set, the page is readable by anyone with the file")
 
