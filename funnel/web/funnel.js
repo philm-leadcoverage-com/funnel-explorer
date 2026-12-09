@@ -43,6 +43,123 @@ window.__fs = function (DATA) {
   // one picks them up here (null on the first opening).
   var carried = window.__funnelState || null;
   window.__funnelState = null;
+  // --- Anonymize all data (Clear menu): names, domains, owners, sources, record IDs, amounts, deal stage and pipeline names,
+  // logos and links are replaced while the page is open. Dates and the stage movement stay. The choice travels with
+  // window.__funnelState, so every version of the chart that loads next is anonymous too; it is never stored. ---
+  var ANON = !!(carried && carried.anon);
+  var HS = ANON ? "CRM" : "HubSpot";             // how this page says "HubSpot"
+  /**
+   * Redact text: capital letters become X, lower-case letters x, digits #, punctuation and symbols -. Spaces stay.
+   * @param {string} text Any text.
+   * @return {string} The redacted text, the same length.
+   */
+  function redactText(text) {
+    return String(text).replace(/[\s\S]/gu, function (ch) {
+      if (/\s/.test(ch)) return ch;
+      if (/\p{Lu}/u.test(ch)) return "X";
+      if (/\p{L}/u.test(ch)) return "x";
+      if (/\p{N}/u.test(ch)) return "#";
+      return "-";
+    });
+  }
+  /** A date or a day stays as it is: "2026-10-12", "2026-10-12 15:38". */
+  function isDateText(t) { return /^\d{4}-\d{2}-\d{2}([ T][\d:]+)?/.test(String(t)); }
+  var MONEY_LABEL = /amount|revenue|price|value|spend|budget|arr\b|mrr\b/i;
+  /** Redact a company or deal detail value: dates and plain counts stay, money and everything else is redacted. */
+  function redactValue(label, value) {
+    var t = String(value);
+    if (MONEY_LABEL.test(label)) return redactText(t);
+    if (isDateText(t) || /^\d+(\.0+)?$/.test(t)) return t;
+    return redactText(t);
+  }
+  function anonymizePage() {
+    var oldPre = DATA.preName || "Pre-LeadCoverage", newPre = "Pre-Engagement";
+    var labels = DATA.detailLabels || [];
+    // the shared text list: the entries of money fields are redacted whatever they look like
+    var money = {};
+    rows.forEach(function (r) {
+      var d = r[12] || [];
+      for (var k = 0; k + 1 < d.length; k += 2) if (typeof d[k + 1] === "number" && MONEY_LABEL.test(labels[d[k]] || "")) money[d[k + 1]] = true;
+    });
+    var strs = DATA.strs || [];
+    for (var si = 0; si < strs.length; si++) strs[si] = money[si] ? redactText(strs[si]) : redactValue("", strs[si]);
+    rows.forEach(function (r) {
+      r.oid = r[2];                                         // the real Record ID stays in memory only, to find the same company again
+      r[0] = redactText(r[0]);
+      r[1] = redactText(r[1]);
+      r[2] = redactText(r[2]);
+      if (typeof r[6] === "string") r[6] = r[6].split(oldPre).join(newPre).replace(/HubSpot/g, "CRM");
+      var d = r[12] || [];
+      for (var k = 0; k + 1 < d.length; k += 2) if (typeof d[k + 1] === "string") d[k + 1] = redactValue(labels[d[k]] || "", d[k + 1]);
+      r[13] = "";                                           // no company logo
+    });
+    var names = [];
+    if (DEALS) {
+      DEALS.pipes.forEach(function (pp) { names.push(pp.name); pp.name = redactText(pp.name); });
+      (DEALS.levels || []).forEach(function (lv) { names.push(lv.name); lv.name = redactText(lv.name); });
+      DEALS.deals.forEach(function (dd) {
+        dd[DEAL_F.id] = redactText(dd[DEAL_F.id]);
+        dd[DEAL_F.name] = redactText(dd[DEAL_F.name]);
+        dd[DEAL_F.amount] = redactText(dd[DEAL_F.amount]);
+        dd[DEAL_F.owner] = redactText(dd[DEAL_F.owner]);
+        var ex = dd[DEAL_F.extra] || [];
+        for (var e = 0; e + 1 < ex.length; e += 2) ex[e + 1] = redactValue(ex[e], ex[e + 1]);
+      });
+    }
+    DATA.preName = newPre;
+    (DATA.columns || []).forEach(function (c) { c[0] = String(c[0]).split(oldPre).join(newPre); });
+    DATA.hubspotBase = "";
+    DATA.agencyLink = "";
+    DATA.agencyLogo = "";
+    DATA.agencyLogoEmbedded = false;
+    DATA.logoPrefixes = [];
+    // the text inside the chart (box labels and hover texts)
+    var icons = /[\u{1F000}-\u{1FFFF}←-⇿⌀-⏿①-➿⤀-⯿︀-️‍]/gu;
+    var forms = {};
+    names.forEach(function (n) {
+      forms[n] = true;
+      var plain = n.replace(icons, "").replace(/\s+/g, " ").trim();
+      forms[plain] = true;
+      forms[plain.length <= 22 ? plain : plain.slice(0, 21).replace(/\s+$/, "") + "..."] = true;
+    });
+    var list = Object.keys(forms).filter(function (n) { return n.length > 1; }).sort(function (a, b) { return b.length - a.length; });
+    function fixPlot(t) {
+      t = String(t).split(oldPre).join(newPre);
+      var br = t.indexOf("<br>");
+      if (br > 0 && t.indexOf("<br>Logos ") === br) return redactText(t.slice(0, br)) + t.slice(br);     // a deal stage box
+      list.forEach(function (n) { if (t.indexOf(n) >= 0) t = t.split(n).join(redactText(n)); });
+      return t;
+    }
+    var tr = gd && gd.data && gd.data[0];
+    if (tr && window.Plotly) {
+      var upd = {};
+      if (tr.node && tr.node.label) upd["node.label"] = [Array.prototype.map.call(tr.node.label, fixPlot)];
+      if (tr.node && tr.node.customdata) upd["node.customdata"] = [Array.prototype.map.call(tr.node.customdata, fixPlot)];
+      if (tr.link && tr.link.customdata) upd["link.customdata"] = [Array.prototype.map.call(tr.link.customdata, fixPlot)];
+      Plotly.restyle(gd, upd);
+    }
+    if (gd && gd.layout && gd.layout.annotations && window.Plotly) {       // the column headings (Pre-LeadCoverage)
+      var lay = {};
+      gd.layout.annotations.forEach(function (an, ai) {
+        if (an.text && String(an.text).indexOf(oldPre) >= 0) lay["annotations[" + ai + "].text"] = String(an.text).split(oldPre).join(newPre);
+      });
+      if (Object.keys(lay).length) Plotly.relayout(gd, lay);
+    }
+    // the heading line: no e-mail address, no agency or client name, no logo, no "HubSpot"
+    var credit = document.getElementById("credit");
+    if (credit) {
+      var when = (credit.textContent.match(/ on ([^ ]+(?: [\d:]+)?(?: [A-Z]{2,4})?)\s*$/) || [])[1];
+      credit.textContent = "Created by an external agency" + (when ? " on " + when : "");
+      credit.setAttribute("data-picture", credit.textContent);
+    }
+    var hl = document.getElementById("hlogo");
+    if (hl) { hl.hidden = true; hl.removeAttribute("href"); var hli = hl.querySelector("img"); if (hli) { hli.alt = ""; hli.removeAttribute("src"); } }
+    var ex = document.getElementById("excluded");
+    if (ex) ex.textContent = ex.textContent.replace(/HubSpot/g, HS);
+    var help = document.getElementById("helpdlg");
+    if (help) help.innerHTML = help.innerHTML.replace(/HubSpot/g, HS).replace(/LeadCoverage/g, "the agency");
+  }
+  if (ANON) anonymizePage();
   var zoom = 1;                              // the chart's zoom (1 = 100%), set by the zoom buttons
   // Color of the pink highlight line and outlines.
   var HI = DATA.highlight;
@@ -168,6 +285,7 @@ window.__fs = function (DATA) {
   function logoFor(r) {
     var t = r[13];
     if (!t || t.length !== 2) return "";
+    if (ANON) return "";
     var url = t[0] >= 0 ? DATA.logoPrefixes[t[0]] + t[1] : t[1];
     return /^https?:\/\//i.test(url) ? url : "";
   }
@@ -178,6 +296,7 @@ window.__fs = function (DATA) {
    * @return {string} "https://acme.com", or "" when there is no usable domain.
    */
   function domainLink(domain) {
+    if (ANON) return "";
     var d = String(domain || "").trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
     return /^[A-Za-z0-9][A-Za-z0-9.\-]*\.[A-Za-z]{2,}$/.test(d) ? "https://" + d : "";
   }
@@ -1201,7 +1320,7 @@ window.__fs = function (DATA) {
     setNowAll(true);                                       // every stage ticked, Other too: nothing is left out of the list
     for (var i = 0; i < rows.length; i++) if (rows[i][6] && String(rows[i][6]).indexOf("Not in the chart") === 0) membersNow.push(i);
     membersEver = membersNow;
-    mtitle.textContent = "Companies in HubSpot that are excluded from this graph";
+    mtitle.textContent = "Companies in " + HS + " that are excluded from this graph";
     document.getElementById("mmode").style.display = "none";
     popIsStage = false;
     sortBtns.entered.disabled = true;
@@ -3053,7 +3172,8 @@ window.__fs = function (DATA) {
       autoOpened: extra && extra.autoOpened !== undefined ? extra.autoOpened : autoOpened,
       userClosed: !!(extra && extra.userClosed), focus: pendingFocus,
       keepPipes: extra && extra.keepPipes ? extra.keepPipes : null,
-      selected: current === null || (extra && extra.noSelect) ? null : rows[current][2]
+      anon: extra && extra.anon !== undefined ? extra.anon : ANON,
+      selected: current === null || (extra && extra.noSelect) ? null : (rows[current].oid || rows[current][2])
     };
     if (extra && extra.reset) for (var rk0 in extra.reset) window.__funnelState[rk0] = extra.reset[rk0];     // Clear: start from the defaults
     document.body.style.cursor = "progress";
@@ -3085,7 +3205,7 @@ window.__fs = function (DATA) {
                                   : "No company starts in " + preLabel,
                   run: function () { switchVersion({ hidePre: VAR.hidePre ? 0 : 1 }); } });
       list.push({ text: "Hide excluded companies", checked: DIMS.excluded && !VAR.showExcluded, disabled: !DIMS.excluded,
-                  title: DIMS.excluded ? "On: the " + (DATA.nExcluded || 0).toLocaleString("en-US") + " companies HubSpot has but this chart leaves out stay out. Off: they are drawn in the chart (the older ones in " + preLabel + "). Every number changes."
+                  title: DIMS.excluded ? "On: the " + (DATA.nExcluded || 0).toLocaleString("en-US") + " companies " + HS + " has but this chart leaves out stay out. Off: they are drawn in the chart (the older ones in " + preLabel + "). Every number changes."
                                        : "No company is excluded",
                   run: function () { switchVersion({ showExcluded: VAR.showExcluded ? 0 : 1 }); } });
       list.push({ sep: true });
@@ -3197,7 +3317,12 @@ window.__fs = function (DATA) {
         { text: "Show/Hide", title: "Back to the opening Show/Hide choices (downward ribbons hidden, nothing else, deal flow closed)",
           disabled: viewIsDefault() && hid.down && !hid.lateral && !hid.skip && !gapOn && !anyCollapsed(), run: resetShowHide },
         { text: "Ribbon width", title: "Back to the ribbon width the page opened with", disabled: scaleNow === DATA.scale, run: resetWidth },
-        { text: "Zoom", title: "Back to 100%", disabled: zoom === 1, run: resetZoom }
+        { text: "Zoom", title: "Back to 100%", disabled: zoom === 1, run: resetZoom },
+        { sep: true },
+        ANON ? { text: "Show real data", title: "Bring the real names, links and logos back (this page is anonymous now)",
+                 run: function () { switchVersion({}, undefined, { anon: false }); } }
+             : { text: "Anonymize all data", title: "Hide every company, client, owner, source and deal stage name, domain, logo, link, record ID and amount (X for capitals, x for lower case, # for numbers, - for punctuation). Dates and stage movement stay. Temporary: the real data comes back with Show real data.",
+                 run: function () { switchVersion({}, undefined, { anon: true }); } }
       ];
     }
   });
@@ -3524,7 +3649,7 @@ window.__fs = function (DATA) {
       hideMenu.refresh();
       if (carried && carried.selected) {
         for (var ci = 0; ci < rows.length; ci++) {
-          if (rows[ci][2] === carried.selected) { q.value = rows[ci][0] || rows[ci][1]; matches = search(q.value).all; choose(ci); break; }
+          if ((rows[ci].oid || rows[ci][2]) === carried.selected) { q.value = rows[ci][0] || rows[ci][1]; matches = search(q.value).all; choose(ci); break; }
         }
         if (carried.focus) focusSelected();
       }
