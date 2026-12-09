@@ -11,11 +11,13 @@ from .assets import write_assets_folder
 from .clients import client_folder_name
 from .context import Context
 from .dialog import choose_run_settings
+from .inputscan import pick_inputs
 from .loader import step0_prepare_settings, step1_load_and_check_export
 from .page import build_page_and_write_files, load_aesgcm
 from .settings import (
     ERRORS_ROOT,
     HERE,
+    INPUT_FOLDER,
     RunSettings,
 )
 from .variants import build_variants
@@ -137,6 +139,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             cfg = replace(cfg, deals_csv=os.path.abspath(args.deals))
         if args.no_dialog:
             cfg = replace(cfg, show_dialog=False)
+        input_notes: list[str] = []
+        if not csv_from_command_line:                         # no file named: use the newest matching exports in ./input
+            picked = pick_inputs(INPUT_FOLDER)
+            input_notes = picked.notes
+            for line in input_notes:
+                print(f"      Input folder: {line}")
+            if picked.companies:
+                cfg = replace(cfg, csv=picked.companies)
+            if picked.deals and not args.deals:
+                cfg = replace(cfg, deals_csv=picked.deals)
+        cfg = replace(cfg, input_notes=tuple(input_notes))
         if args.no_progress:
             cfg = replace(cfg, show_progress=False)
         ctx = Context(cfg=cfg)                               # the values the steps hand to each other
