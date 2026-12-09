@@ -17,7 +17,7 @@ window.__fs = function (DATA) {
   // rows: one array per company (the column order is documented in the Python code).
   // STAGE: the six stage names. MONTHS: the month names, one per chart column.
   var rows = DATA.rows, STAGE = DATA.stages, MONTHS = DATA.months;
-  // The deal flow (null without a deals export), the vertical rank of every level, and the names of the popup's extra "Now" boxes.
+  // The deal pipeline (null without a deals export), the vertical rank of every level, and the names of the popup's extra "Now" boxes.
   var DEALS = DATA.deal || null, RK = DATA.rank || null, NOWNAME = DATA.nowNames || {};
   // the positions inside one deal record (DATA.deal.deals[n]; see deal_page_data in dealflow.py)
   var DEAL_F = { id: 0, name: 1, company: 2, pipe: 3, stage: 4, created: 5, closed: 6, amount: 7, owner: 8, quiet: 9,
@@ -28,7 +28,7 @@ window.__fs = function (DATA) {
   function lvCh(l) { return String.fromCharCode(48 + l); }
   /** The name of a level for text: a deal stage also says its pipeline ("Closed (Active Sales Pipeline)"). */
   function stageName(l) {
-    if (DEALS && DEALS.flowLevel !== null && DEALS.flowLevel !== undefined && l === DEALS.flowLevel) return "Deal flow";
+    if (DEALS && DEALS.flowLevel !== null && DEALS.flowLevel !== undefined && l === DEALS.flowLevel) return "Deal Pipeline";
     var v = DEALS && DEALS.levels ? DEALS.levels.filter(function (x) { return x.id === l; })[0] : null;
     return v ? v.name + " (" + DEALS.pipes[v.pipe].name + ")" : STAGE[l];
   }
@@ -469,11 +469,11 @@ window.__fs = function (DATA) {
     mb.addEventListener("click", function () { infoMin = !infoMin; paint(); });
     paint();
     bar.appendChild(mb);
-    if (DEALS) {                                             // the deal flow button sits beside Minimize details and does what the chart's button does
+    if (DEALS) {                                             // the deal pipeline button sits beside Minimize details and does what the chart's button does
       var db = document.createElement("button");
       db.type = "button";
-      db.textContent = dealOpen ? "\u25B2 Close deal flow" : "\u25BC Open deal flow";
-      db.title = dealOpen ? "Close the deal flow again" : "Open the deal flow: the deal stages between Opportunity and Customer";
+      db.textContent = dealOpen ? "\u25B2 Close deal pipeline" : "\u25BC Open deal pipeline";
+      db.title = dealOpen ? "Close the deal pipeline again" : "Open the deal pipeline: the deal stages between Opportunity and Customer";
       db.addEventListener("click", toggleDealFlow);
       bar.appendChild(db);
     }
@@ -1444,7 +1444,7 @@ window.__fs = function (DATA) {
                                ", Deals " + de.toLocaleString("en-US") + add(de, pde));
         });
         pipeOrder.forEach(function (pn) { dl.push("  " + DEALS.pipes[pn].name); byPipe[pn].forEach(function (t) { dl.push(t); }); });
-        if (dl.length) { lines.push(""); lines.push("Deal flow (ever in the stage):"); lines.push(""); dl.forEach(function (t) { lines.push(t); }); }
+        if (dl.length) { lines.push(""); lines.push("Deal Pipeline (ever in the stage):"); lines.push(""); dl.forEach(function (t) { lines.push(t); }); }
       }
       blocks.push(lines.join("\n"));
     }
@@ -1728,7 +1728,7 @@ window.__fs = function (DATA) {
    */
   function overlayCopy() {
     var copy = svg.cloneNode(true);
-    if (DEALS && dsvg.childNodes.length) {                  // the deal flow's strip / bar, shading and counts go under the pink line
+    if (DEALS && dsvg.childNodes.length) {                  // the deal pipeline's strip / bar, shading and counts go under the pink line
       var under = dsvg.cloneNode(true);
       Array.prototype.slice.call(under.childNodes).reverse().forEach(function (n) { copy.insertBefore(n, copy.firstChild); });
     }
@@ -2089,7 +2089,7 @@ window.__fs = function (DATA) {
    * them from mouse hovering and clicking.
    */
   /**
-   * The summary boxes (the closed deal flow's "Deal flow" box and a collapsed pipeline's box) are never thinner than 15 px, growing
+   * The summary boxes (the closed deal pipeline's "Deal Pipeline" box and a collapsed pipeline's box) are never thinner than 15 px, growing
    * upwards from their bottom edge. Only the drawing changes, never a number, and the ribbons still meet the box at its real size.
    */
   var FLOW_BOX_MIN_PX = 15;
@@ -2396,7 +2396,7 @@ window.__fs = function (DATA) {
     var dealPool = [];
     DEALS.deals.forEach(function (d, n) { if (rows[d[DEAL_F.company]] && !rows[d[DEAL_F.company]][6]) dealPool.push(n); });
     RAND.splice(RAND.length - 1, 0, { key: "deal", text: "Random Deal", pool: dealPool, deal: true,
-                title: "Pick a deal at random and show the journey of its Company (the deal flow opens for it)" });
+                title: "Pick a deal at random and show the journey of its Company (the deal pipeline opens for it)" });
   }
   // The button starts on Random success (falls back to Random when no company qualifies).
   function defaultRand() { return RKIND.success.pool.length ? RAND.indexOf(RKIND.success) : 0; }
@@ -2449,8 +2449,8 @@ window.__fs = function (DATA) {
   });
 
   // ==================================================================================================================
-  // THE DEAL FLOW (only when a deals export was given: DATA.deal). The deal stages sit between Opportunity and Customer.
-  // Two kinds of page exist (Python built both): the lifecycle page, where the deal flow is CLOSED (a 15 px strip under the
+  // THE DEAL PIPELINE (only when a deals export was given: DATA.deal). The deal stages sit between Opportunity and Customer.
+  // Two kinds of page exist (Python built both): the lifecycle page, where the deal pipeline is CLOSED (a 15 px strip under the
   // Customer boxes), and the page where it is OPEN (DATA.deal.open = 1: the deal stages are boxes of their own, every pipeline
   // on a shaded background). Opening or closing swaps to the other page (the selected company stays selected).
   // Inside an open page a single pipeline can be collapsed to a 15 px strip too, and "Gap between stages" spaces the stages;
@@ -2460,7 +2460,7 @@ window.__fs = function (DATA) {
   var LAY = DATA.lay, dealOpen = !!(DEALS && DEALS.open);
   var DEAL_STRIP = 15, GAP_ON_PX = 16, PIPE_GAP_PX = 30;    // a collapsed pipeline's height, the gap "Gap between stages" adds, the extra gap between pipelines
   var gapOn = carried && carried.gap !== undefined ? !!carried.gap : true;      // on at first
-  var holdClosed = !!(carried && carried.userClosed);       // the deal flow was just closed by hand: the selected company must not open it again
+  var holdClosed = !!(carried && carried.userClosed);       // the deal pipeline was just closed by hand: the selected company must not open it again
   var savedCollapse = null;                                 // the collapsed pipelines before a company was selected (put back when it is cleared)
   var collapsedPipes = {};                                  // pipeline number -> true while collapsed (open page only)
   var autoOpened = !!(carried && carried.autoOpened);       // the page was opened by selecting a company (clearing it closes it again)
@@ -2617,7 +2617,7 @@ window.__fs = function (DATA) {
     return done;
   }
 
-  // --- the overlay: the closed strip, the bar of the open deal flow, the shaded pipelines ---------------------------------
+  // --- the overlay: the closed strip, the bar of the open deal pipeline, the shaded pipelines ---------------------------------
   var dsvg = mk("svg", { id: "dov" });
   dsvg.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;overflow:visible";
   svg.parentNode.insertBefore(dsvg, svg);
@@ -2635,7 +2635,7 @@ window.__fs = function (DATA) {
   function sankeyTop() { return LAY.marginT + (lastLay.pH - lastLay.hS); }
 
   /**
-   * Draw the deal flow's furniture over the chart: in the closed page the 15 px strip with its open arrow and the deal counts; in
+   * Draw the deal pipeline's furniture over the chart: in the closed page the 15 px strip with its open arrow and the deal counts; in
    * the open page the bar with its close arrow, the deal counts, and for every pipeline its shading, name and arrow.
    */
   function drawDeals() {
@@ -2667,7 +2667,7 @@ window.__fs = function (DATA) {
         }
       }
     }
-    if (!dealOpen) return;                          // closed: the deals are the "Deal flow" boxes themselves (the button is in the toolbar)
+    if (!dealOpen) return;                          // closed: the deals are the "Deal Pipeline" boxes themselves (the button is in the toolbar)
     counts(by + 12, 3);
     // the shaded background of every pipeline: from its highest band to its lowest
     DEALS.pipes.forEach(function (pp, p) {
@@ -2706,13 +2706,13 @@ window.__fs = function (DATA) {
     dealFrame = requestAnimationFrame(function () { dealFrame = 0; drawDeals(); });
   });
 
-  /** Open or close the whole deal flow (swaps to the other page). */
+  /** Open or close the whole deal pipeline (swaps to the other page). */
   function openDealFlow(on, extra) {
     if (!!on === dealOpen) return;
     switchVersion({ dealsOpen: on ? 1 : 0 }, undefined, extra || { autoOpened: false, userClosed: !on });
   }
 
-  /** The button (on the chart and beside Minimize details): open the deal flow, or close it; a selected company keeps its own pipelines. */
+  /** The button (on the chart and beside Minimize details): open the deal pipeline, or close it; a selected company keeps its own pipelines. */
   function toggleDealFlow() {
     if (dealOpen) { openDealFlow(false, { autoOpened: false, userClosed: true }); return; }
     var mine = current !== null && !rows[current][6] && companyDeals(current).length ? companyPipes(current) : null;
@@ -2755,10 +2755,10 @@ window.__fs = function (DATA) {
   /** The numbers (in DEALS.deals) of a company's deals, oldest first. */
   function companyDeals(i) { return DEALS ? (rows[i][18] || []) : []; }
 
-  /** A company was selected: open the deal flow (closed page) or open just its pipelines (open page). */
+  /** A company was selected: open the deal pipeline (closed page) or open just its pipelines (open page). */
   function dealSelect(i) {
     if (!DEALS) return false;
-    if (rows[i][6] || !companyDeals(i).length) {             // no deal, no deal stage: the deal flow closes
+    if (rows[i][6] || !companyDeals(i).length) {             // no deal, no deal stage: the deal pipeline closes
       if (!dealOpen) return false;
       current = i;
       switchVersion({ dealsOpen: 0 }, undefined, { autoOpened: false, userClosed: true });
@@ -3017,28 +3017,28 @@ window.__fs = function (DATA) {
     mcount.appendChild(document.createTextNode(" = open deal with no sales activity, next step or future date."));
   }
 
-  // the deal flow button in the toolbar, beside Show/Hide: Open deal flow, or Close deal flow while it is open
+  // the deal pipeline button in the toolbar, beside Show/Hide: Open deal pipeline, or Close deal pipeline while it is open
   (function () {
     var b = document.getElementById("dealbtn");
     if (!b) return;
     if (!DEALS) { b.parentNode.removeChild(b); return; }
     b.hidden = false;
-    b.textContent = dealOpen ? "\u25B2 Close deal flow" : "\u25BC Open deal flow";
-    b.title = dealOpen ? "Close the deal flow: all deals fold into one Deal flow box"
-                       : "Open the deal flow: one box per deal pipeline, each can be opened into its stages";
+    b.textContent = dealOpen ? "\u25B2 Close deal pipeline" : "\u25BC Open deal pipeline";
+    b.title = dealOpen ? "Close the deal pipeline: all deals fold into one Deal Pipeline box"
+                       : "Open the deal pipeline: one box per deal pipeline, each can be opened into its stages";
     b.addEventListener("click", toggleDealFlow);
   })();
 
-  // the Show/Hide items of the deal flow
+  // the Show/Hide items of the deal pipeline
   var DEAL_MENU_ITEMS = function () {
     if (!DEALS) return [];
     var items = [{ sep: true }];
-    items.push({ text: "Deal flow: " + (dealOpen ? "open" : "closed"), checked: dealOpen, keepOpen: false,
-                 title: dealOpen ? "Close the deal flow: all deals fold into one Deal flow box" : "Open the deal flow: one box per deal pipeline, each can be opened into its stages",
+    items.push({ text: "Deal Pipeline: " + (dealOpen ? "open" : "closed"), checked: dealOpen, keepOpen: false,
+                 title: dealOpen ? "Close the deal pipeline: all deals fold into one Deal Pipeline box" : "Open the deal pipeline: one box per deal pipeline, each can be opened into its stages",
                  run: function () { openDealFlow(!dealOpen); } });
     DEALS.pipes.forEach(function (p, n) {
       items.push({ text: "Deal pipeline: " + p.name, checked: dealOpen && !collapsedPipes[n], disabled: !dealOpen,
-                   title: dealOpen ? "Open this pipeline into its stages, or collapse it into one box" : "Open the deal flow first", keepOpen: true,
+                   title: dealOpen ? "Open this pipeline into its stages, or collapse it into one box" : "Open the deal pipeline first", keepOpen: true,
                    run: function () { togglePipe(n); } });
     });
     return items;
@@ -3170,7 +3170,7 @@ window.__fs = function (DATA) {
            "m" + ({ success: "s", qualified: "q", both: "b", deals: "x", won: "w" }[v.only] || "n") + (v.orphans ? "r1" : "") + (DEALS ? "d" + (v.dealsOpen ? 1 : 0) : "");
   }
 
-  /** Does the deal flow have an open version for the Show/Hide choices this page is built for? */
+  /** Does the deal pipeline have an open version for the Show/Hide choices this page is built for? */
   function openTwinExists() {
     var v = { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded, orphans: VAR.orphans || 0, dealsOpen: 1 };
     return typeof window.__funnelHas !== "function" || window.__funnelHas(versionKey(v));
@@ -3189,11 +3189,11 @@ window.__fs = function (DATA) {
     }
     if (typeof window.__funnelOpen !== "function") { snapMsg.textContent = "This page cannot switch views here."; return; }
     if (DEALS && v.dealsOpen && typeof window.__funnelHas === "function" && !window.__funnelHas(key)) {
-      key = key.slice(0, -1) + "0";                    // no open twin for this combination: show it with the deal flow closed
+      key = key.slice(0, -1) + "0";                    // no open twin for this combination: show it with the deal pipeline closed
       v.dealsOpen = 0;
       extra = extra || {};                              // the page that loads must stay closed, or it would try to open again (a reload loop)
       extra.autoOpened = false; extra.userClosed = true;
-      snapMsg.textContent = "The deal flow can only be opened with " + preLabel + " and the excluded companies in their usual setting, so it is closed here.";
+      snapMsg.textContent = "The deal pipeline can only be opened with " + preLabel + " and the excluded companies in their usual setting, so it is closed here.";
     }
     window.__funnelState = {
       hid: keepHid || { down: hid.down, lateral: hid.lateral, skip: hid.skip },
@@ -3294,7 +3294,7 @@ window.__fs = function (DATA) {
   // --- The Clear menu ---------------------------------------------------------------------------------------------
   // The button resets EVERYTHING to the way the page opened: no selected company, Random on Random success, all months,
   // the opening Show/Hide choices, the opening ribbon width and 100% zoom. The list resets one part at a time.
-  /** Is the chart version (company list) the opening one: nothing hidden, no "show only", deal flow closed? */
+  /** Is the chart version (company list) the opening one: nothing hidden, no "show only", deal pipeline closed? */
   function viewIsDefault() {
     return !VAR.hideOther && !VAR.hidePre && !VAR.only && !(DIMS.excluded && VAR.showExcluded) && !VAR.dealsOpen && !VAR.orphans;
   }
@@ -3344,7 +3344,7 @@ window.__fs = function (DATA) {
         { text: "Selected company", title: "Remove the selected company and its pink line", disabled: current === null, run: clearAll },
         { text: "Random success", title: "Put the Random button back on Random success", disabled: randNow === defaultRand(), run: resetRandom },
         { text: "Date filter", title: "Show all months again", disabled: rangeNow === null, run: resetDates },
-        { text: "Show/Hide", title: "Back to the opening Show/Hide choices (downward ribbons hidden, nothing else, deal flow closed)",
+        { text: "Show/Hide", title: "Back to the opening Show/Hide choices (downward ribbons hidden, nothing else, deal pipeline closed)",
           disabled: viewIsDefault() && hid.down && !hid.lateral && !hid.skip && !gapOn && (!dealOpen || allCollapsed()), run: resetShowHide },
         { text: "Ribbon width", title: "Back to the ribbon width the page opened with", disabled: scaleNow === DATA.scale, run: resetWidth },
         { text: "Zoom", title: "Back to 100%", disabled: zoom === 1, run: resetZoom },
@@ -3683,7 +3683,7 @@ window.__fs = function (DATA) {
         }
         if (carried.focus) focusSelected();
       }
-      holdClosed = false;                                  // a company chosen from now on may open the deal flow again
+      holdClosed = false;                                  // a company chosen from now on may open the deal pipeline again
       document.body.style.cursor = "";
     }
   }, 100);
