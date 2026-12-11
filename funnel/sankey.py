@@ -76,7 +76,7 @@ def ribbon_widths(counts: Sequence[float], mode: str) -> np.ndarray:
     else:
         w = c.copy()                                      # "none": true proportions
     # np.maximum keeps each element at least MIN_WIDTH_SHARE of the biggest one.
-    return np.maximum(w, MIN_WIDTH_SHARE * w.max())
+    return np.maximum(w, MIN_WIDTH_SHARE * w.max()) if w.size else w      # no ribbons at all: nothing to widen
 
 
 def step5_build_nodes_and_links(ctx: Context) -> None:
@@ -386,7 +386,7 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
         """The bands and the chart height of one scale at one box height (the part of ``layout_for`` the fit search repeats)."""
         sd = scale_data(mode)
         # ky_t = pixels per unit of value, chosen so the single tallest month box is BOX_MAX_PX tall.
-        ky_t = box_max / sd["vmax"]                           # pixels per unit of value
+        ky_t = box_max / (sd["vmax"] or 1.0)                  # pixels per unit of value (a chart without ribbons has no value at all)
         # band_h[level] = height of that stage's band = height of its tallest box.
         band_h = {lvl: v * ky_t for lvl, v in sd["level_val"].items()}
         if ctx.min_band:                                      # deal stages: room for the three label lines, however few companies
