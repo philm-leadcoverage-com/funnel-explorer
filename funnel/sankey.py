@@ -242,9 +242,16 @@ def step5_build_nodes_and_links(ctx: Context) -> None:
     if OFF:
         add_node(("pre",), f"{cfg.pre_name}  {n_pre:,}", PRE_BUCKET_COLOR, 0, 5)
     # One box per (month, stage) that has at least one company in it.
+    def _month_counts(table: np.ndarray, k: int) -> np.ndarray:
+        """Companies per stage in month column k (one pass over the column instead of one per stage)."""
+        col = table[:, k]
+        return np.bincount(col[col >= 0], minlength=n_levels)
+
     for k in range(K):
+        _own_counts = _month_counts(snap, k)
+        _sum_counts = _month_counts(msnap, k) if summary_ids else _own_counts
         for lvl in range(n_levels):
-            n_here = int(((msnap if lvl in summary_ids else snap)[:, k] == lvl).sum())   # how many companies are in this stage this month
+            n_here = int((_sum_counts if lvl in summary_ids else _own_counts)[lvl])   # how many companies are in this stage this month
             if n_here == 0:
                 continue                       # no box at all for an empty stage
             # label: "Lead  287" on the first line, "(300)" = ever been in this stage on the second
