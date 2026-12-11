@@ -252,6 +252,12 @@
            box-shadow: 0 10px 30px var(--shadow); display: flex; flex-direction: column; }
   #mhead { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px;
            border-bottom: 1px solid var(--line); font-size: 15px; font-weight: bold; }
+  #mtitlebox { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  #mcopy { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 6px; padding: 3px 6px; cursor: pointer; line-height: 0; }
+  #mcopy:hover { color: var(--text); background: var(--hover); }
+  #zback { margin-left: 6px; }
+  #zback[hidden] { display: none; }
+  a.coname { font-weight: bold; }
   #mclose { border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; }
   #mclose:hover { color: var(--text); }
   #mfilter { margin: 10px 16px 4px; padding: 7px 10px; font-size: 14px; border: 1px solid var(--input-border); border-radius: 8px;

@@ -546,6 +546,33 @@ RUNNING IT, FOLDERS AND THE PROGRESS WINDOW
   The stage bar shows its own percentage as a number, like the overall bar.
   Use --no-progress (or SHOW_PROGRESS = False in funnel/settings.py) to run without it. Runs with --no-dialog never open it.
 
+THE FUNNEL EXPORT FORMAT AND "SHOW NEW"
+---------------------------------------
+Export > Funnel writes one block per month, every stage a bullet, with the deal pipelines between Opp and Customer, one level in:
+  * Opp: 74 (~)
+  * Sales Pipeline
+     * Prospect: Companies 15 (~), Deals 17 (~)
+     * Closed:
+        * Won: Companies 24 (~), Deals 30 (~)
+        * Lost: Companies 9 (+1), Deals 14 (+3)
+  * Customer: 726 (~)
+"~" means no change since the month before. In "Closed:" the leading word "Closed" is dropped from the stage name. CSV and MD
+use the same order (Section = the pipeline, Stage = "Closed > Won").
+"Show New" (Export menu, off at first) only works for the Current month. It lists, under each stage, the companies that FIRST
+reached it that month, the same companies as the (+n) number (CSV and MD get a "New company names" column). Names are Markdown
+links to HubSpot.
+
+THE POPUP: COPY, HUBSPOT LINKS AND BACK
+---------------------------------------
+* The copy icon next to a popup's title copies the list as Markdown, exactly as the popup is set now: the group (In the stage at
+  month end, Ever been in the stage, New this month, Only in stage for this month), Company or Deal list, the sort, the filter text,
+  the Now boxes. It copies every company that matches, not only the first 500 shown. A toast says it worked.
+* In the popup and in the copy, each company name is a link to its HubSpot record (the same link as in the details panel). A click on
+  the rest of the row still opens the company's journey. Pages made without a portal ID, and anonymized pages, have no links.
+* After a row is clicked, a Back button appears after the zoom buttons. It returns to the same popup with the same group, sort,
+  filter, ticked boxes and scroll, even when choosing the company switched the page to the open or closed deal pipeline version.
+  It goes away when the selection is cleared or another company is chosen another way.
+
 THE "//" BREAK ON A JOURNEY LINE
 --------------------------------
 When a selected company's pink line (or a teal deal line) jumps over a stage, for example from Lead straight to SQL, a small gap

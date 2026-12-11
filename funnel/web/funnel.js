@@ -745,6 +745,7 @@ window.__fs = function (DATA) {
    * @param {number} i Row number of the company.
    */
   function choose(i) {
+    if (pendingBack) { backState = pendingBack; pendingBack = null; } else backState = null;       // Back only after a pick from a popup
     if (DEALS && dealSelect(i)) return true;           // the page swaps to the open (or closed) one and selects it there
     current = i;
     sug.style.display = "none";
@@ -755,6 +756,7 @@ window.__fs = function (DATA) {
     // Plotly redraws asynchronously after restyle, so draw again a little later to be sure.
     setTimeout(draw, 400);
     setTimeout(draw, 1000);
+    showBack();
     return false;
   }
 
@@ -773,6 +775,7 @@ window.__fs = function (DATA) {
   /** Remove the selection: empty the search box and info text, erase the highlight, restore ribbons. */
   function clearAll() {
     var had = current !== null;
+    backState = null; pendingBack = null; if (zback) zback.hidden = true;
     current = null; q.value = ""; sug.style.display = "none"; info.innerHTML = "";
     svg.innerHTML = "";
     snapMsg.textContent = "";
@@ -1201,32 +1204,45 @@ window.__fs = function (DATA) {
    * Rebuild the popup list from `members`, applying the "Show only" boxes (the company's current stage must
    * be ticked) and the filter text (first 500 shown).
    */
-  function renderModal() {
-    if (dealView) { renderDeals(); return; }
+  function companyShown() {
     var t = mfilter.value.trim().toLowerCase();
-    var shown = members.filter(function (i) {
+    return members.filter(function (i) {
       return nowOn[rows[i][15]] && (!t || lower[i][0].indexOf(t) !== -1 || lower[i][1].indexOf(t) !== -1);
     });
+  }
+
+  /** The facts after a company's name in the popup, one text per fact (the popup joins them with " | "). */
+  function companyParts(i) {
+    var r = rows[i], parts = [r[1] || "no domain", "now: " + stageSince(r), "Created " + r[3]];
+    if (i in popDay) parts.push("entered this stage " + dayText(popDay[i]));
+    if (popMode === "short" && (i in popLeft)) parts.push("left it " + dayText(popLeft[i]));
+    if (popIsStage) {                                                 // Lead status and # Deals, when the export has them
+      var ls = detailText(r, "Lead Status"), nd = detailText(r, "Number of Associated Deals");
+      if (ls) parts.push("Lead status: " + ls);
+      if (nd) parts.push("# Deals: " + nd);
+    }
+    if (popExcluded) parts.push(r[6]);
+    return parts;
+  }
+
+  /** The company's HubSpot address (the same link the details panel uses), or "" when the page has no portal ID. */
+  function coUrl(r) { return DATA.hubspotBase && r[2] ? DATA.hubspotBase + encodeURIComponent(r[2]) : ""; }
+
+  function renderModal() {
+    if (dealView) { renderDeals(); return; }
+    var shown = companyShown();
     mlist.innerHTML = "";
     shown.slice(0, SHOW_MAX).forEach(function (i) {
       var r = rows[i];
       var d = el("div", "mrow");
-      d.appendChild(el("b", "", r[0] || "(no name)"));
+      d.appendChild(coUrl(r) ? mkLink(r[0] || "(no name)", coUrl(r), "Open this company in HubSpot", "coname") : el("b", "", r[0] || "(no name)"));
       if (popNew[i]) d.appendChild(el("span", "new", "*"));        // red asterisk: entered this stage this month
       if (popKl && quietIn(i, popKl)) d.appendChild(quietDot());   // teal dot: its deal here has nothing planned
-      var entered = (i in popDay) ? "   |   entered this stage " + dayText(popDay[i]) : "";
-      if (popMode === "short" && (i in popLeft)) entered += "   |   left it " + dayText(popLeft[i]);
-      var extraText = "";
-      if (popIsStage) {                                                 // Lead status and # Deals, when the export has them
-        var ls = detailText(r, "Lead Status"), nd = detailText(r, "Number of Associated Deals");
-        if (ls) extraText += "   |   Lead status: " + ls;
-        if (nd) extraText += "   |   # Deals: " + nd;
-      }
-      d.appendChild(el("span", "sub", "   " + (r[1] || "no domain") + "   |   now: " + stageSince(r) +
-                                      "   |   Created " + r[3] + entered + extraText + (popExcluded ? "   |   " + r[6] : "")));
-      // Clicking a name closes the popup and shows that company's journey.
-      d.addEventListener("click", function () {
-        mbg.style.display = "none";
+      d.appendChild(el("span", "sub", "   " + companyParts(i).join("   |   ")));
+      // Clicking a row closes the popup and shows that company's journey (the name itself is the HubSpot link).
+      d.addEventListener("click", function (ev) {
+        if (ev.target.closest && ev.target.closest("a")) return;
+        leaveForCompany();
         q.value = r[0] || r[1];
         matches = search(q.value).all;
         choose(i);
@@ -1272,6 +1288,7 @@ window.__fs = function (DATA) {
    */
   function openStage(nodeIdx) {
     var _n = "__NOTICE_SHORT__";
+    noteOrigin("stage", nodeIdx);
     var title;
     prepareKind(null);
     popExcluded = false;
@@ -1382,6 +1399,7 @@ window.__fs = function (DATA) {
    * Like the Pre box it has one group only, so the three-way switch is hidden, and with no entry date it sorts A to Z.
    */
   function openExcluded() {
+    noteOrigin("excl", null);
     prepareKind(null);
     popExcluded = true;
     membersNow = []; membersEver = []; membersShort = []; membersNew = [];
@@ -1413,6 +1431,7 @@ window.__fs = function (DATA) {
   function openLink(linkIdx) {
     var lk = DATA.links && DATA.links[linkIdx];
     if (!lk) return;                                       // a helper ribbon: do nothing
+    noteOrigin("link", linkIdx);
     prepareKind(null);
     var fromPre = lk[0] === DATA.pre, a = null, b = idxKey[lk[1]];
     if (!fromPre) a = idxKey[lk[0]];
@@ -1450,6 +1469,94 @@ window.__fs = function (DATA) {
     mbg.style.display = "block";
     mfilter.focus();
   }
+
+  // ---- the popup's Copy button: the list as it is shown now, in Markdown ----
+  var MODE_NAMES = { now: "In the stage at month end", ever: "Ever been in the stage", "new": "New this month", "short": "Only in stage for this month" };
+  var SORT_NAMES = { name: "Lexical", created: "Created", entered: "Entered Stage", high: "Highest Stage" };
+  var mdSafe = function (t) { return String(t).replace(/([\[\]\\])/g, "\\$1"); };
+
+  /** The open popup as Markdown: a heading, the view and sort, then one bullet per company (or deal) with its HubSpot link. */
+  function modalMarkdown() {
+    var out = ["## " + mtitle.textContent, ""], count;
+    out.push("* View: " + (dealView ? "Deal list, " : "") + (MODE_NAMES[popMode] || popMode));
+    out.push("* Sort: " + SORT_NAMES[dealView ? sortBy : sortKey()] + ", " + ((dealView ? sortAsc : sortUp()) ? "ascending" : "descending"));
+    if (mfilter.value.trim()) out.push("* Filter: " + mfilter.value.trim());
+    if (dealView) {
+      out.push("* Deals now: " + [dealHi ? "higher" : "", "in this stage", dealLo ? "lower" : ""].filter(Boolean).join(", "));
+      var ds = dealShown(), lv = ds.lv;
+      count = ds.shown.length + " of " + ds.list.length + " deals";
+      out.push("* Showing: " + count, "");
+      ds.shown.forEach(function (n) {
+        var d = DEALS.deals[n], r = rows[d[DEAL_F.company]], nm = mdSafe(d[DEAL_F.name] || "(no name)");
+        var fresh = dealEntered(n, lv) >= DATA.monthStartDays[dealStageKl[0]] && dealEntered(n, lv) <= DATA.monthEndDays[dealStageKl[0]];
+        out.push("* " + (dealBase && d[DEAL_F.id] ? "[" + nm + "](" + dealBase + encodeURIComponent(d[DEAL_F.id]) + ")" : nm) + (fresh ? " (new this month)" : "") +
+                 " | Company: " + (r ? coLink(d[DEAL_F.company]) : "?") + " | " + dealParts(n, lv).join(" | "));
+      });
+    } else {
+      out.push("* Now in: " + (NOW_ORDER.filter(function (lv) { return nowOn[lv]; }).map(function (lv) { return NOWNAME[lv] || STAGE[lv]; }).join(", ") || "none"));
+      var shown = companyShown();
+      count = shown.length + " of " + members.length + " companies";
+      out.push("* Showing: " + count, "");
+      shown.forEach(function (i) {
+        out.push("* " + coLink(i) + (popNew[i] ? " (new this month)" : "") + " | " + companyParts(i).join(" | "));
+      });
+    }
+    return { text: out.join("\n") + "\n", count: count };
+  }
+  document.getElementById("mcopy").addEventListener("click", function () {
+    var md = modalMarkdown();
+    toClipboard(md.text, function (ok) {
+      if (ok) toast("Copied the list (" + md.count + ") as Markdown.", "ok");
+      else toast("Copy failed: the browser blocked access to the clipboard.", "err");
+    });
+  });
+
+  // ---- the Back button: from a company's journey back to the popup it was opened from ----
+  // popOrigin says which popup is open (and for which version of the chart). When a company is chosen from the list, the
+  // view of the popup (group, sort, filter, ticked boxes, scroll) is kept in backState and the Back button (after the zoom
+  // buttons) brings it back, even when choosing the company swapped the page to another version of the chart.
+  var popOrigin = null, backState = null, pendingBack = null;
+  var zback = document.getElementById("zback");
+  function curVer() { return { only: VAR.only, hidePre: VAR.hidePre, hideOther: VAR.hideOther, showExcluded: VAR.showExcluded, dealsOpen: VAR.dealsOpen || 0, orphans: VAR.orphans || 0 }; }
+  function noteOrigin(fn, arg) { popOrigin = { fn: fn, arg: arg, ver: curVer() }; }
+
+  /** A company row of the popup was clicked: keep the popup's view, then close it. */
+  function leaveForCompany() {
+    pendingBack = popOrigin ? {
+      origin: popOrigin, mode: popMode, filter: mfilter.value, sortBy: sortBy, sortAsc: sortAsc, dealView: dealView, dealHi: dealHi, dealLo: dealLo,
+      nowOn: JSON.parse(JSON.stringify(nowOn)), scroll: mlist.scrollTop
+    } : null;
+    mbg.style.display = "none";
+  }
+  function showBack() { zback.hidden = !backState; }
+
+  /** Open the popup again with the view it had. */
+  function reopenModal(b) {
+    var o = b.origin;
+    if (o.fn === "stage") openStage(o.arg); else if (o.fn === "link") openLink(o.arg); else openExcluded();
+    NOW_ORDER.forEach(function (lv) { if (b.nowOn[lv] !== undefined) { nowOn[lv] = b.nowOn[lv]; nowBoxes[lv].checked = b.nowOn[lv]; } });
+    syncGroups();
+    sortBy = b.sortBy; sortAsc = b.sortAsc;
+    dealHi = b.dealHi; dealLo = b.dealLo;
+    if (dealBoxes.hi) { dealBoxes.hi.checked = dealHi; dealBoxes.lo.checked = dealLo; }
+    popMode = b.mode;
+    sortLists(); showSortButtons();
+    if (b.dealView && dealStageKl && kindDeal) setDealView(true); else setMode(popMode);
+    mfilter.value = b.filter;
+    renderModal();
+    mlist.scrollTop = b.scroll;
+  }
+
+  zback.addEventListener("click", function () {
+    var b = backState;
+    if (!b) return;
+    if (versionKey(b.origin.ver) !== versionKey(curVer())) {         // the popup belongs to another version of the chart: load it, then reopen
+      switchVersion(b.origin.ver, undefined, { noSelect: true, autoOpened: false, reopen: b });
+      return;
+    }
+    clearAll();
+    reopenModal(b);
+  });
 
   // Popup events: typing filters the list; the X, a click outside, or Escape closes it.
   mfilter.addEventListener("input", renderModal);
@@ -1496,58 +1603,166 @@ window.__fs = function (DATA) {
     return ever;
   }
 
+  // ---- the Funnel export: one tree per month ----
+  // Every stage is a bullet. The deal pipelines sit between the last two stages (Opp and Customer), one level in:
+  //   * Opp: 74 (~)
+  //   * Sales Pipeline
+  //      * Prospect: Companies 15 (~), Deals 17 (~)
+  //      * Closed:
+  //         * Won: Companies 24 (~), Deals 30 (~)
+  //   * Customer: 726 (~)
+  // "Show New" (Current month only) adds, under each stage, the companies that first reached it that month.
+  var copyNew = false;                                       // the "Show New" check box of the Export menu
+  var fmtN = function (n) { return n.toLocaleString("en-US"); };
+  var delta = function (n, p, k) { return k > 0 ? " (" + (n - p ? "+" + fmtN(n - p) : "~") + ")" : ""; };
+  var cleanName = function (t) { return String(t).replace(COPY_ICONS, "").replace(/\s+/g, " ").trim(); };
+  var indent = function (depth) { return new Array(depth + 1).join("   "); };
+
+  /** The last stage that is part of the copy (Customer): the deal pipelines are written just before it. */
+  function lastCopyStage() {
+    for (var s = Math.min(COPY_NAMES.length, STAGE.length) - 1; s >= 0; s--) if (COPY_NAMES[s]) return s;
+    return -1;
+  }
+
+  /** Does "Show New" apply to these months? Only when the newest month is the only one asked for. */
+  function showNewApplies(only) {
+    var n = 0, last = false;
+    for (var k = 0; k < only.length; k++) if (only[k]) { n++; last = k === only.length - 1; }
+    return n === 1 && last;
+  }
+
+  /** Markdown for a company: its name, linked to HubSpot when the page knows the portal. */
+  function coLink(i) {
+    var r = rows[i], nm = (r[0] || r[1] || "(no name)").replace(/([\[\]\\])/g, "\\$1");
+    return DATA.hubspotBase && r[2] ? "[" + nm + "](" + DATA.hubspotBase + encodeURIComponent(r[2]) + ")" : nm;
+  }
+
+  /** Per deal stage (level id): company row -> the month it FIRST had a deal in the stage (same rule as the "ever" numbers). */
+  var dealFirstCache = null;
+  function dealFirstMonths() {
+    if (dealFirstCache) return dealFirstCache;
+    var ends = DATA.monthEndDays, K = ends.length, out = {};
+    var monthOf = function (day) { for (var k = 0; k < K; k++) if (ends[k] >= day) return k; return K; };
+    DEALS.deals.forEach(function (d) {
+      var c = d[DEAL_F.company], e = d[DEAL_F.entries];
+      for (var p = 0; p + 1 < e.length; p += 2) {
+        var k0 = monthOf(e[p + 1]);
+        if (k0 >= K) continue;
+        var m = out[e[p]] || (out[e[p]] = {});
+        if (m[c] === undefined || k0 < m[c]) m[c] = k0;
+      }
+    });
+    dealFirstCache = out;
+    return out;
+  }
+
+  /** The companies that first reached lifecycle stage s in month k (row numbers, A to Z). */
+  function newInStage(s, k) {
+    var out = [];
+    rows.forEach(function (r, i) { var f = r[11]; if (f && f.length && f[s] === k) out.push(i); });
+    return byName(out);
+  }
+  /** The companies whose first deal in deal stage `lv` was in month k (row numbers, A to Z). */
+  function newInDealStage(lv, k) {
+    var m = dealFirstMonths()[lv] || {}, out = [];
+    for (var c in m) if (m[c] === k && rows[c]) out.push(+c);
+    return byName(out);
+  }
+  function byName(list) {
+    return list.sort(function (a, b) { var x = (rows[a][0] || "").toLowerCase(), y = (rows[b][0] || "").toLowerCase(); return x < y ? -1 : x > y ? 1 : a - b; });
+  }
+
   /**
-   * The funnel numbers as table rows: Month, Section, Stage, Companies, New companies, Deals, New deals (newest month first).
+   * The deal stages of month k as a tree, in the order of the chart: for each pipeline its open stages, then "Closed" with Won and Lost.
+   * @return {Array} [{pipe, name, stages:[{x, lv}], closed:[{x, lv}]}] (stages with no company and no deal are left out).
+   */
+  function dealTree(k) {
+    var byPipe = {}, order = [];
+    DEALS.levels.forEach(function (lv, x) {
+      var co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
+      if (!co && !de) return;
+      var t = byPipe[lv.pipe];
+      if (!t) { t = byPipe[lv.pipe] = { pipe: lv.pipe, name: cleanName(DEALS.pipes[lv.pipe].name), stages: [], closed: [] }; order.push(lv.pipe); }
+      (lv.kind === "won" || lv.kind === "lost" ? t.closed : t.stages).push({ x: x, lv: lv });
+    });
+    return order.map(function (pn) {
+      var t = byPipe[pn];
+      t.closed.sort(function (a, b) { return (a.lv.kind === "won" ? 0 : 1) - (b.lv.kind === "won" ? 0 : 1); });
+      return t;
+    });
+  }
+  /** "Closed Won" -> "Won" (the "Closed:" line above says the rest). */
+  function closedLabel(name) { var n = cleanName(name).replace(/^closed[\s:_-]*/i, ""); return n || cleanName(name); }
+
+  /**
+   * The funnel numbers as table rows: Month, Section, Stage, Companies, New companies, Deals, New deals, New company names
+   * (newest month first; the deal pipelines sit between Opp and Customer).
    * @param {Array} only Which months (true/false per month).
    * @return {Array<Array>} The rows (blank text where there is no value).
    */
   function funnelRows(only) {
-    var K = MONTHS.length, S = STAGE.length, ever = everTable(), out = [], s, k;
-    var plain = function (t) { return String(t).replace(COPY_ICONS, "").replace(/\s+/g, " ").trim(); };
+    var K = MONTHS.length, S = STAGE.length, ever = everTable(), out = [], k, cust = lastCopyStage();
+    var withNew = copyNew && showNewApplies(only);
+    var names = function (list) { return withNew ? list.map(coLink).join("; ") : ""; };
     for (k = K - 1; k >= 0; k--) {
       if (only && !only[k]) continue;
-      for (s = 0; s < S; s++) {
-        if (!COPY_NAMES[s]) continue;
-        out.push([MONTHS[k], "Funnel", COPY_NAMES[s], ever[s][k], k > 0 ? ever[s][k] - ever[s][k - 1] : "", "", ""]);
-      }
-      if (DEALS && copyDeals && DEALS.everCompanies) {
-        DEALS.levels.forEach(function (lv, x) {
-          var co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
-          if (!co && !de) return;
-          out.push([MONTHS[k], plain(DEALS.pipes[lv.pipe].name), plain(lv.name), co, k > 0 ? co - DEALS.everCompanies[k - 1][x] : "",
-                    de, k > 0 ? de - DEALS.everDeals[k - 1][x] : ""]);
+      var dealRows = function () {
+        if (!(DEALS && copyDeals && DEALS.everCompanies)) return;
+        dealTree(k).forEach(function (t) {
+          t.stages.concat(t.closed).forEach(function (it) {
+            var x = it.x, co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x], closed = it.lv.kind === "won" || it.lv.kind === "lost";
+            out.push([MONTHS[k], t.name, (closed ? "Closed > " + closedLabel(it.lv.name) : cleanName(it.lv.name)), co, k > 0 ? co - DEALS.everCompanies[k - 1][x] : "",
+                      de, k > 0 ? de - DEALS.everDeals[k - 1][x] : "", names(newInDealStage(it.lv.id, k))]);
+          });
         });
+      };
+      for (var s = 0; s < S; s++) {
+        if (!COPY_NAMES[s]) continue;
+        if (s === cust) dealRows();                                       // the pipelines come just before Customer
+        out.push([MONTHS[k], "Funnel", COPY_NAMES[s], ever[s][k], k > 0 ? ever[s][k] - ever[s][k - 1] : "", "", "", names(newInStage(s, k))]);
       }
+      if (cust < 0) dealRows();
     }
     return out;
   }
 
+  /**
+   * Build the text that the Export button copies (or saves as TXT) for the Funnel.
+   * @param {Array} only Which months (true/false per month).
+   * @return {string} One block per month, separated by a blank line.
+   */
   function funnelText(only) {
-    var K = MONTHS.length, S = STAGE.length, ever = everTable(), s, k;
-    var blocks = [];
+    var K = MONTHS.length, S = STAGE.length, ever = everTable(), k, cust = lastCopyStage(), blocks = [];
+    var withNew = copyNew && showNewApplies(only);
     for (k = K - 1; k >= 0; k--) {                         // newest month first
       if (only && !only[k]) continue;                      // a month that was not asked for
       var lines = [MONTHS[k]];
-      for (s = 0; s < S; s++) {
-        if (!COPY_NAMES[s]) continue;                      // the Other box is not part of the copied funnel
-        var n = ever[s][k], line = COPY_NAMES[s] + ": " + n.toLocaleString("en-US");
-        if (k > 0) { var added = n - ever[s][k - 1]; line += " (" + (added ? "+" + added.toLocaleString("en-US") : "~") + ")"; }
-        lines.push(line);
-      }
-      if (DEALS && copyDeals && DEALS.everCompanies) {          // the deal stages: companies (Logos) and deals that have ever been in each
-        var dl = [], byPipe = {}, pipeOrder = [];
-        DEALS.levels.forEach(function (lv, x) {
-          var co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
-          if (!co && !de) return;
-          var pco = k > 0 ? DEALS.everCompanies[k - 1][x] : 0, pde = k > 0 ? DEALS.everDeals[k - 1][x] : 0;
-          var add = function (n, p) { return k > 0 ? " (" + (n - p ? "+" + (n - p).toLocaleString("en-US") : "~") + ")" : ""; };
-          if (!byPipe[lv.pipe]) { byPipe[lv.pipe] = []; pipeOrder.push(lv.pipe); }
-          byPipe[lv.pipe].push("      " + lv.name.replace(COPY_ICONS, "").replace(/\s+/g, " ").trim() + ": Companies " + co.toLocaleString("en-US") + add(co, pco) +
-                               ", Deals " + de.toLocaleString("en-US") + add(de, pde));
+      var newLines = function (list, depth) { if (withNew) list.forEach(function (i) { lines.push(indent(depth) + "* " + coLink(i)); }); };
+      var dealLines = function () {
+        if (!(DEALS && copyDeals && DEALS.everCompanies)) return;
+        var one = function (it, label, depth) {
+          var x = it.x, co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
+          lines.push(indent(depth) + "* " + label + ": Companies " + fmtN(co) + delta(co, k > 0 ? DEALS.everCompanies[k - 1][x] : 0, k) +
+                     ", Deals " + fmtN(de) + delta(de, k > 0 ? DEALS.everDeals[k - 1][x] : 0, k));
+          newLines(newInDealStage(it.lv.id, k), depth + 1);
+        };
+        dealTree(k).forEach(function (t) {
+          lines.push("* " + t.name);
+          t.stages.forEach(function (it) { one(it, cleanName(it.lv.name), 1); });
+          if (t.closed.length) {
+            lines.push(indent(1) + "* Closed:");
+            t.closed.forEach(function (it) { one(it, closedLabel(it.lv.name), 2); });
+          }
         });
-        pipeOrder.forEach(function (pn) { dl.push("  " + DEALS.pipes[pn].name); byPipe[pn].forEach(function (t) { dl.push(t); }); });
-        if (dl.length) { lines.push(""); lines.push("Deal Pipeline (ever in the stage):"); lines.push(""); dl.forEach(function (t) { lines.push(t); }); }
+      };
+      for (var s = 0; s < S; s++) {
+        if (!COPY_NAMES[s]) continue;                      // the Other box is not part of the copied funnel
+        if (s === cust) dealLines();                       // the pipelines come just before Customer
+        var n = ever[s][k];
+        lines.push("* " + COPY_NAMES[s] + ": " + fmtN(n) + delta(n, k > 0 ? ever[s][k - 1] : 0, k));
+        newLines(newInStage(s, k), 1);
       }
+      if (cust < 0) dealLines();
       blocks.push(lines.join("\n"));
     }
     return blocks.join("\n\n");
@@ -3068,8 +3283,8 @@ window.__fs = function (DATA) {
     return 0;
   }
 
-  /** Redraw the popup list as a list of deals. */
-  function renderDeals() {
+  /** The deals the popup lists right now (group, Now Higher/Lower and filter applied, already sorted): {list, shown, lv}. */
+  function dealShown() {
     var list = popMode === "ever" ? dealGroups.ever : popMode === "new" ? dealGroups.fresh : dealGroups.now, t = mfilter.value.trim().toLowerCase(), lv = dealStageKl[1];
     var rkHere = rk(lv), monthEndD = DATA.monthEndDays[dealStageKl[0]];
     // the highest stage the deal had reached by the end of the month shown
@@ -3094,6 +3309,19 @@ window.__fs = function (DATA) {
       else c = nameOf(a) < nameOf(b) ? -1 : nameOf(a) > nameOf(b) ? 1 : 0;
       return c ? (up ? c : -c) : a - b;
     });
+    return { list: list, shown: shown, lv: lv };
+  }
+
+  /** The facts after a deal's name, one text per fact (the popup joins them with " | "). */
+  function dealParts(n, lv) {
+    var d = DEALS.deals[n], r = rows[d[DEAL_F.company]], ent = dealEntered(n, lv), parts = [dealSummary(n)];
+    if (ent) parts.push("entered this stage " + dayText(ent));
+    return parts;
+  }
+
+  /** Redraw the popup list as a list of deals. */
+  function renderDeals() {
+    var ds = dealShown(), list = ds.list, shown = ds.shown, lv = ds.lv;
     mlist.innerHTML = "";
     shown.slice(0, SHOW_MAX).forEach(function (n) {
       var d = DEALS.deals[n], row = el("div", "mrow"), c = d[DEAL_F.company], r = rows[c];
@@ -3102,12 +3330,16 @@ window.__fs = function (DATA) {
       var ent = dealEntered(n, lv), fresh = ent >= DATA.monthStartDays[dealStageKl[0]] && ent <= DATA.monthEndDays[dealStageKl[0]];
       if (fresh) row.appendChild(el("span", "new", "*"));
       if (d[DEAL_F.quiet] && d[DEAL_F.kind] === "open") row.appendChild(quietDot());
-      row.appendChild(el("span", "sub", "   Company: " + (r ? (r[0] || r[1] || "(no name)") : "?") + "   |   " + dealSummary(n) +
-                                        (ent ? "   |   entered this stage " + dayText(ent) : "")));
+      var sub = el("span", "sub", "   Company: ");
+      if (r && coUrl(r)) sub.appendChild(mkLink(r[0] || r[1] || "(no name)", coUrl(r), "Open this company in HubSpot", "coname"));
+      else sub.appendChild(document.createTextNode(r ? (r[0] || r[1] || "(no name)") : "?"));
+      sub.appendChild(document.createTextNode("   |   " + dealParts(n, lv).join("   |   ")));
+      row.appendChild(sub);
       row.addEventListener("click", function (ev) {
         if (ev.target.closest && ev.target.closest("a")) return;
         if (!r) return;
-        mbg.style.display = "none"; q.value = r[0] || r[1]; matches = search(q.value).all; choose(c);
+        leaveForCompany();
+        q.value = r[0] || r[1]; matches = search(q.value).all; choose(c);
       });
       mlist.appendChild(row);
     });
@@ -3308,7 +3540,8 @@ window.__fs = function (DATA) {
       userClosed: !!(extra && extra.userClosed), focus: pendingFocus,
       keepPipes: extra && extra.keepPipes ? extra.keepPipes : null,
       anon: extra && extra.anon !== undefined ? extra.anon : ANON,
-      selected: current === null || (extra && extra.noSelect) ? null : (rows[current].oid || rows[current][2])
+      selected: current === null || (extra && extra.noSelect) ? null : (rows[current].oid || rows[current][2]),
+      back: extra && extra.reopen ? null : backState, reopen: extra && extra.reopen ? extra.reopen : null
     };
     if (extra && extra.reset) for (var rk0 in extra.reset) window.__funnelState[rk0] = extra.reset[rk0];     // Clear: start from the defaults
     document.body.style.cursor = "progress";
@@ -3760,8 +3993,12 @@ window.__fs = function (DATA) {
     if (expWhat === "funnel") {
       var only = copyMonths(copyNow);
       if (expFormat === "csv" || expFormat === "md") {
-        table = { headers: ["Month", "Section", "Stage", "Companies", "New companies", "Deals", "New deals"], body: funnelRows(only) };
-        if (!DEALS || !copyDeals) { table.headers.length = 5; table.body = table.body.map(function (r) { return r.slice(0, 5); }); }
+        var heads = ["Month", "Section", "Stage", "Companies", "New companies", "Deals", "New deals", "New company names"];
+        var keep = [0, 1, 2, 3, 4];                       // columns used: the deal columns need the deal stages, the names need Show New
+        if (DEALS && copyDeals) keep.push(5, 6);
+        if (copyNew && showNewApplies(only)) keep.push(7);
+        table = { headers: keep.map(function (c) { return heads[c]; }),
+                  body: funnelRows(only).map(function (r) { return keep.map(function (c) { return r[c]; }); }) };
       } else text = funnelText(only);
       count = only.filter(Boolean).length + (only.filter(Boolean).length === 1 ? " month" : " months");
     } else {
@@ -3824,6 +4061,11 @@ window.__fs = function (DATA) {
         if (DEALS) list.push({ text: "Include the deal stages", checked: copyDeals, keepOpen: true,
                                title: "Tick to add the deal stages (companies and deals that have ever been in each) to the funnel export",
                                run: function () { copyDeals = !copyDeals; } });
+        var newOk = showNewApplies(copyMonths(copyNow));
+        list.push({ text: "Show New", checked: copyNew && newOk, disabled: !newOk, keepOpen: true,
+                    title: newOk ? "Under each stage, list the companies that first reached it this month (the ones in its (+n) number)"
+                                 : "Only for the Current month: choose Current month (or a Dates range that is only the newest month) to use this",
+                    run: function () { copyNew = !copyNew; } });
       }
       if (expFormat !== "img" && expWhat !== "funnel" && DEALS) {
         list.push({ sep: true });
@@ -3949,7 +4191,9 @@ window.__fs = function (DATA) {
       if (scaleNow !== DATA.scale || scaleNow === "fit" || needReflow()) setScale(scaleNow);   // the figure is drawn with DATA's base scale
       if (hid.down || hid.lateral || hid.skip) applyRibbons(true);               // downward movement starts hidden
       hideMenu.refresh();
+      if (carried && carried.reopen) reopenModal(carried.reopen);          // Back from a company: the popup again
       if (carried && carried.selected) {
+        pendingBack = carried.back || null;
         for (var ci = 0; ci < rows.length; ci++) {
           if ((rows[ci].oid || rows[ci][2]) === carried.selected) { q.value = rows[ci][0] || rows[ci][1]; matches = search(q.value).all; choose(ci); break; }
         }
