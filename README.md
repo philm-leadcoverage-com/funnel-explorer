@@ -559,8 +559,10 @@ Export > Funnel writes one block per month, every stage a bullet, with the deal 
 "~" means no change since the month before. In "Closed:" the leading word "Closed" is dropped from the stage name. CSV and MD
 use the same order (Section = the pipeline, Stage = "Closed > Won").
 "Show New" (Export menu, off at first) only works for the Current month. It lists, under each stage, the companies that FIRST
-reached it that month, the same companies as the (+n) number (CSV and MD get a "New company names" column). Names are Markdown
-links to HubSpot.
+reached it that month, the same companies as the (+n) number. In the deal stages it also lists the deals that first reached the
+stage ("Company: ..." and "Deal: ..." lines, the deal with its company in brackets), the same as the Deals (+n) number. CSV and MD get
+"New company names" and "New deal names" columns. Names are Markdown links to HubSpot. A pipeline whose only closed stage is
+called "Closed" is written as one "Closed: ..." line, not "Closed:" over "Closed:".
 
 THE POPUP: COPY, HUBSPOT LINKS AND BACK
 ---------------------------------------
