@@ -2,6 +2,63 @@
 
 A HubSpot lifecycle Sankey dashboard generator, by Phil Mann at LeadCoverage (phil.m@leadcoverage.com).
 
+## Step-by-step guide
+
+You need two HubSpot exports from the SAME account: all companies and all deals. Each export must have every property and every association, or the page cannot show the full history.
+
+### 1. Export the companies
+
+1. In HubSpot open Companies and pick the view that holds ALL companies (no filters).
+2. Choose Export. Export all properties (not only the columns in the view) as a CSV file.
+3. Include the associations in the export, so that the deals can be linked to companies.
+4. Check that these columns are in the file: Record ID, Company name, Company Domain Name, Create Date, Lifecycle Stage, and a "Date entered" column for every lifecycle stage (for example Date entered "Lead (Lifecycle Stage Pipeline)"). Without the "Date entered" columns a company can only be drawn in the stage it is in now.
+
+### 2. Export the deals
+
+1. Open Deals and pick the view that holds ALL deals in ALL pipelines (no filters).
+2. Choose Export. Export all properties as a CSV file.
+3. Include the associations to companies. The file must have the columns "Associated Company IDs (Primary)" and "Associated Company IDs". Deals with no association are not matched by name, they become deal-only companies.
+
+HubSpot changes its menus from time to time. If a menu is not where this says, look for "Export" with the "all properties" and "associations" choices, and check the columns afterwards.
+
+### 3. Put the files in the input folder
+
+1. Save both CSV files in the `input` folder next to `lcs-graph.py` (a subfolder per client is fine).
+2. Keep "companies" (or "company") in the companies file name and "deals" in the deals file name. The script finds them by those words and picks the newest of each.
+3. Use the companies and deals of ONE client only. The script checks that the deal associations point to companies in the companies file. Never mix two clients: the page would show one client's deals on another client's companies.
+
+### 4. Start the script
+
+On Windows double-click `run-funnel.bat`, or open a terminal in this folder and run `python lcs-graph.py`. The first time, install the packages (see the PIP INSTALL GUIDE below). The setup window opens with both files already filled in.
+
+### 5. Fill in the setup window
+
+Go from the top to the bottom:
+
+1. **HubSpot portal ID.** Pick the client in the drop-down. This also fills in the start date, the page heading and the password for that client. If the client is not in the list, choose "Other - Type ID" and type the portal ID. With nothing picked, company names are not links to HubSpot. It is easiest to pick the client first, then change the other boxes.
+2. **Start date.** The first month the chart should show. Companies created before it go into the Pre-LeadCoverage box. The date is ignored while "Auto-detect start date" is ticked.
+3. **Auto-detect start date.** Tick it to start at the oldest company.
+4. **Password.** The password that opens the page. Tick "Show" to read it. Blank means no password (you are asked to confirm). A password made from the client name can be guessed, so type your own when the data matters.
+5. **Page heading.** The title at the top of the page.
+6. **HubSpot export (CSV).** The companies file. Check that it is the right one, or press Browse and choose it.
+7. **HubSpot Deals export (CSV).** The deals file. Check that it is the same client, or press Browse. Press Clear to build the page without deals.
+8. **Random Success picks companies created before.** Only the Random success and Random qualified lead buttons use it. The first day of this month is fine.
+9. **Pre-bucket name.** The label of the box for companies created before the start date.
+10. Read the "Input folder scan" note at the bottom. It tells you which files were chosen and which were skipped.
+11. Press **Run** (Cancel stops without making anything).
+
+### 6. Wait for the page
+
+A progress window shows the steps. The password is copied to the clipboard when it starts. When it finishes, `index.html` opens in your browser. Paste the password to open it.
+
+### 7. Check it and share it
+
+1. Open a few stage boxes and compare the numbers with HubSpot.
+2. The page is in its own new folder: `<client-name>/<date-time>/`. To share it, upload BOTH `index.html` and the `assets` folder to the same place.
+3. If anything could affect a client (a wrong file pair, a wrong password, data from another account), check with your pod leader before you send it.
+
+The rest of this file explains every setting and every button.
+
 ```text
 "Funnel Tracking": a HubSpot lifecycle Sankey dashboard generator
 By Phil Mann at LeadCoverage phil.m@leadcoverage.com
