@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """Works out which bucket (level) every lifecycle stage name of an export belongs to.
 
 One list of names serves every account (see the bucket text in settings.py), so a new account normally needs no
