@@ -567,6 +567,10 @@ the stage) and only the newest 25 are written, followed by "(+x more)". CSV and 
 columns with every name, also newest first. Names are Markdown links to HubSpot; a "~" in a name is escaped. A pipeline whose only
 closed stage is called "Closed" is written as one "Closed: ..." line, not "Closed:" over "Closed:".
 
+When no deal matches a company (for example the deals file belongs to another account), the versions "Only companies with deals" and
+"Only companies with closed-won deals" would be empty. They are not built, and the two menu choices are greyed out with "No company
+matches yet". A chart that has companies but no ribbons (every company is new in the last month) also builds without an error.
+
 THE POPUP: COPY, HUBSPOT LINKS AND BACK
 ---------------------------------------
 * The copy icon next to a popup's title copies the list as Markdown, exactly as the popup is set now: the group (In the stage at
