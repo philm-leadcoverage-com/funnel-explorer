@@ -1614,7 +1614,7 @@ window.__fs = function (DATA) {
   // "Show New" (Current month only) adds, under each stage, the companies that first reached it that month.
   var copyNew = false;                                       // the "Show New" check box of the Export menu
   var fmtN = function (n) { return n.toLocaleString("en-US"); };
-  var delta = function (n, p, k) { return k > 0 ? " (" + (n - p ? "+" + fmtN(n - p) : "~") + ")" : ""; };
+  var delta = function (n, p, k) { return k > 0 ? " (" + (n - p ? "+" + fmtN(n - p) : "\u223C") + ")" : ""; };
   var cleanName = function (t) { return String(t).replace(COPY_ICONS, "").replace(/\s+/g, " ").trim(); };
   var indent = function (depth) { return new Array(depth + 1).join("   "); };
 
@@ -1633,59 +1633,69 @@ window.__fs = function (DATA) {
 
   /** Markdown for a company: its name, linked to HubSpot when the page knows the portal. */
   function coLink(i) {
-    var r = rows[i], nm = (r[0] || r[1] || "(no name)").replace(/([\[\]\\])/g, "\\$1");
+    var r = rows[i], nm = (r[0] || r[1] || "(no name)").replace(/([\[\]\\~])/g, "\\$1");
     return DATA.hubspotBase && r[2] ? "[" + nm + "](" + DATA.hubspotBase + encodeURIComponent(r[2]) + ")" : nm;
   }
 
-  /** Per deal stage (level id): company row -> the month it FIRST had a deal in the stage (same rule as the "ever" numbers). */
+  /** Per deal stage (level id): company row -> the day it FIRST had a deal in the stage; and the list [deal, day] of its deals (same rule as the "ever" numbers). */
   var dealFirstCache = null;
   function dealFirstMonths() {
     if (dealFirstCache) return dealFirstCache;
-    var ends = DATA.monthEndDays, K = ends.length, out = {}, deals = {};
-    var monthOf = function (day) { for (var k = 0; k < K; k++) if (ends[k] >= day) return k; return K; };
+    var out = {}, deals = {};
     DEALS.deals.forEach(function (d, n) {
       var c = d[DEAL_F.company], e = d[DEAL_F.entries], seen = {};
       for (var p = 0; p + 1 < e.length; p += 2) {
-        var k0 = monthOf(e[p + 1]);
-        if (k0 >= K) continue;
-        var m = out[e[p]] || (out[e[p]] = {});
-        if (m[c] === undefined || k0 < m[c]) m[c] = k0;
-        if (seen[e[p]] === undefined || k0 < seen[e[p]]) seen[e[p]] = k0;      // this deal's first month in the stage
+        var day = e[p + 1], m = out[e[p]] || (out[e[p]] = {});
+        if (m[c] === undefined || day < m[c]) m[c] = day;
+        if (seen[e[p]] === undefined || day < seen[e[p]]) seen[e[p]] = day;      // this deal's first day in the stage
       }
       for (var lv in seen) { var dl = deals[lv] || (deals[lv] = []); dl.push([n, seen[lv]]); }
     });
     dealFirstCache = { co: out, de: deals };
     return dealFirstCache;
   }
+  /** The month column a day (days since 1970-01-01) falls in (K = after the last month). */
+  function monthOfDay(day) {
+    var ends = DATA.monthEndDays;
+    for (var k = 0; k < ends.length; k++) if (ends[k] >= day) return k;
+    return ends.length;
+  }
+  /** Sort newest first by day; ties A to Z by name. `list` holds [id, day, name]. */
+  function newestFirst(list) {
+    return list.sort(function (a, b) { return b[1] - a[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[0] - b[0]); }).map(function (t) { return t[0]; });
+  }
 
-  /** The companies that first reached lifecycle stage s in month k (row numbers, A to Z). */
+  /** The companies that first reached lifecycle stage s in month k (row numbers, newest in the stage first). */
   function newInStage(s, k) {
     var out = [];
-    rows.forEach(function (r, i) { var f = r[11]; if (f && f.length && f[s] === k) out.push(i); });
-    return byName(out);
+    rows.forEach(function (r, i) {
+      var f = r[11];
+      if (!(f && f.length && f[s] === k)) return;
+      var e = r[14] || [], day = -1;                          // the day it first entered the stage (entries are [stage, day, ...])
+      for (var p = 0; p + 1 < e.length; p += 2) if (e[p] === s && (day < 0 || e[p + 1] < day)) day = e[p + 1];
+      out.push([i, day, (r[0] || "").toLowerCase()]);
+    });
+    return newestFirst(out);
   }
-  /** The companies whose first deal in deal stage `lv` was in month k (row numbers, A to Z). */
+  /** The companies whose first deal in deal stage `lv` was in month k (row numbers, newest in the stage first). */
   function newInDealStage(lv, k) {
     var m = dealFirstMonths().co[lv] || {}, out = [];
-    for (var c in m) if (m[c] === k && rows[c]) out.push(+c);
-    return byName(out);
+    for (var c in m) if (rows[c] && monthOfDay(m[c]) === k) out.push([+c, m[c], (rows[c][0] || "").toLowerCase()]);
+    return newestFirst(out);
   }
-  /** The deals whose first month in deal stage `lv` was k (deal numbers, A to Z). */
+  /** The deals whose first month in deal stage `lv` was k (deal numbers, newest in the stage first). */
   function newDealsInStage(lv, k) {
-    var out = (dealFirstMonths().de[lv] || []).filter(function (t) { return t[1] === k; }).map(function (t) { return t[0]; });
-    return out.sort(function (a, b) {
-      var x = String(DEALS.deals[a][DEAL_F.name]).toLowerCase(), y = String(DEALS.deals[b][DEAL_F.name]).toLowerCase();
-      return x < y ? -1 : x > y ? 1 : a - b;
+    var out = [];
+    (dealFirstMonths().de[lv] || []).forEach(function (t) {
+      if (monthOfDay(t[1]) === k) out.push([t[0], t[1], String(DEALS.deals[t[0]][DEAL_F.name]).toLowerCase()]);
     });
+    return newestFirst(out);
   }
   /** Markdown for a deal: its name linked to HubSpot, then its company. */
   function dealLink(n) {
-    var d = DEALS.deals[n], nm = String(d[DEAL_F.name] || "(no name)").replace(/([\[\]\\])/g, "\\$1");
+    var d = DEALS.deals[n], nm = String(d[DEAL_F.name] || "(no name)").replace(/([\[\]\\~])/g, "\\$1");
     var base = (DATA.hubspotBase || "").replace("/record/0-2/", "/record/0-3/");
     return (base && d[DEAL_F.id] ? "[" + nm + "](" + base + encodeURIComponent(d[DEAL_F.id]) + ")" : nm) + (rows[d[DEAL_F.company]] ? " (" + coLink(d[DEAL_F.company]) + ")" : "");
-  }
-  function byName(list) {
-    return list.sort(function (a, b) { var x = (rows[a][0] || "").toLowerCase(), y = (rows[b][0] || "").toLowerCase(); return x < y ? -1 : x > y ? 1 : a - b; });
   }
 
   /**
@@ -1754,16 +1764,27 @@ window.__fs = function (DATA) {
     for (k = K - 1; k >= 0; k--) {                         // newest month first
       if (only && !only[k]) continue;                      // a month that was not asked for
       var lines = [MONTHS[k]];
-      var newLines = function (list, depth) { if (withNew) list.forEach(function (i) { lines.push(indent(depth) + "* " + coLink(i)); }); };
+      // "New in this stage this month:" then ONE bullet per kind: the newest 25 names in a comma list, "(+x more)" for the rest
+      var NEW_MAX = 25;
+      var newBullet = function (label, list, one, depth) {
+        if (!list.length) return;
+        lines.push(indent(depth) + "* " + label + ": " + list.slice(0, NEW_MAX).map(one).join(", ") + (list.length > NEW_MAX ? " (+" + fmtN(list.length - NEW_MAX) + " more)" : ""));
+      };
+      var newIntro = function (depth, cos, deals) {
+        if (!withNew || !(cos.length || (deals && deals.length))) return false;
+        lines.push(indent(depth) + "New in this stage this month:");
+        return true;
+      };
       var dealLines = function () {
         if (!(DEALS && copyDeals && DEALS.everCompanies)) return;
         var one = function (it, label, depth) {
           var x = it.x, co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
           lines.push(indent(depth) + "* " + label + ": Companies " + fmtN(co) + delta(co, k > 0 ? DEALS.everCompanies[k - 1][x] : 0, k) +
                      ", Deals " + fmtN(de) + delta(de, k > 0 ? DEALS.everDeals[k - 1][x] : 0, k));
-          if (withNew) {
-            newInDealStage(it.lv.id, k).forEach(function (i) { lines.push(indent(depth + 1) + "* Company: " + coLink(i)); });
-            newDealsInStage(it.lv.id, k).forEach(function (n) { lines.push(indent(depth + 1) + "* Deal: " + dealLink(n)); });
+          var cos = withNew ? newInDealStage(it.lv.id, k) : [], des = withNew ? newDealsInStage(it.lv.id, k) : [];
+          if (newIntro(depth + 1, cos, des)) {
+            newBullet("Companies", cos, coLink, depth + 1);
+            newBullet("Deals", des, dealLink, depth + 1);
           }
         };
         dealTree(k).forEach(function (t) {
@@ -1782,7 +1803,8 @@ window.__fs = function (DATA) {
         if (s === cust) dealLines();                       // the pipelines come just before Customer
         var n = ever[s][k];
         lines.push("* " + COPY_NAMES[s] + ": " + fmtN(n) + delta(n, k > 0 ? ever[s][k - 1] : 0, k));
-        newLines(newInStage(s, k), 1);
+        var fresh = withNew ? newInStage(s, k) : [];
+        if (newIntro(1, fresh)) newBullet("Companies", fresh, coLink, 1);
       }
       if (cust < 0) dealLines();
       blocks.push(lines.join("\n"));
