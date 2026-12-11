@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """A log of warnings and errors, written only when there is something to log.
 
 While a run is going, everything the program prints (and every Python warning) passes through ``feed``. Lines that look
