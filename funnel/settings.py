@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """The settings you edit, and RunSettings: the values of one run.
 
 Nothing here does any work. The constants are the defaults; the command line and the setup window may replace
@@ -5,6 +8,7 @@ some of them for ONE run (see RunSettings at the bottom), and the constants them
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -390,3 +394,10 @@ class RunSettings:
     # Set the FUNNEL_ASOF environment variable (for example 2026-10-31) to pin the date, so a rebuild of an older export
     # does not add an empty current month.
     today: pd.Timestamp = field(default_factory=lambda: pd.Timestamp(os.environ.get("FUNNEL_ASOF") or pd.Timestamp.today()).normalize())  # pyright: ignore[reportAssignmentType, reportAttributeAccessIssue]
+
+
+def build_id(portal_id: str, run_time: datetime) -> str:
+    """A short code that is unique to one run (account, time and version). It is written into the page and the separate files,
+    so a copy of a page or of the code can be traced back to the run that made it."""
+    from . import __version__
+    return hashlib.sha256(f"{portal_id}|{run_time:%Y%m%d%H%M%S}|{__version__}".encode()).hexdigest()[:12]

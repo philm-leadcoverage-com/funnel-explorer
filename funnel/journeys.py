@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """Which companies are charted, each company's journey through the stages, and the month-end snapshots: steps 2 to 4."""
 from __future__ import annotations
 

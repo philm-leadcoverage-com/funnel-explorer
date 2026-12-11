@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """Find the newest companies and deals exports in the input folder and check that they belong together.
 
 At start-up the input folder and every folder inside it are scanned for ``.csv`` files whose name contains "compan" (company, companies) or "deal".

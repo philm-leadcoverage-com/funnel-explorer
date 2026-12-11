@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """The HubSpot accounts LeadCoverage works in, their start dates, and the names made from a client's name."""
 from __future__ import annotations
 

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """The progress window: two bars (overall and current stage) and a small terminal that shows the program's messages.
 
 The work runs in a second thread while this window runs in the main thread (Tk needs that). The steps tell a

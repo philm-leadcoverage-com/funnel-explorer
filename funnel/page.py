@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """The final HTML page: fills the template, encrypts it with the password and writes index.html."""
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ from .settings import (
     CREATED_BY_NAME,
     PBKDF2_ITERATIONS,
     PICTURE_CREATED_BY,
+    build_id,
 )
 
 
@@ -91,7 +95,7 @@ def build_page_and_write_files(ctx: Context) -> None:
             excluded_text = ""
         # Replace every placeholder in the template. html.escape() makes the text safe inside HTML
         # (for example & < > and quotes), so a heading like  A & B  cannot break the page.
-        return (page_template.replace("__HEADING__", html.escape(cfg.heading))          # page title and h1
+        return (page_template.replace("__BUILD_ID__", build_id(cfg.portal_id, cfg.run_time)).replace("__HEADING__", html.escape(cfg.heading))          # page title and h1
                 .replace("__EMAIL__", html.escape(CREATED_BY_EMAIL, quote=True))         # mailto address in the credit line
                 .replace("__CREATED_BY__", html.escape(CREATED_BY_NAME))                 # name shown in the credit line
                 .replace("__FORCLIENT__", html.escape(for_client))                       # " for <client name>" (or nothing)

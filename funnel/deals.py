@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """The deals export: reading it, ordering pipelines and stages, matching deals to companies, temporary companies.
 
 The deal pipeline sits between Opportunity and Customer in the chart. This module only works out the DATA (which deal belongs to

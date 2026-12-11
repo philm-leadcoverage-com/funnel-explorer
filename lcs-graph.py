@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """Funnel Tracking: a HubSpot lifecycle Sankey dashboard generator.
 
 By Phil Mann at LeadCoverage, phil.m@leadcoverage.com

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """Step 4b: where every company and every deal is at the end of each month once the deal pipeline is added.
 
 The deal pipeline sits between Opportunity and Customer. In the OPEN chart a company that has a deal is drawn in the stage of its

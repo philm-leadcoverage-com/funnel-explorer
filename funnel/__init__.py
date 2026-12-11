@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """Funnel Tracking: turns a HubSpot companies export into a password-protected lifecycle Sankey page.
 
 Run it with ``python lcs-graph.py`` (see README.md). The modules, in the order the data flows through them:

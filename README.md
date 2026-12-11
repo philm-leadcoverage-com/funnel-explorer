@@ -571,6 +571,11 @@ When no deal matches a company (for example the deals file belongs to another ac
 "Only companies with closed-won deals" would be empty. They are not built, and the two menu choices are greyed out with "No company
 matches yet". A chart that has companies but no ribbons (every company is new in the last month) also builds without an error.
 
+COPYRIGHT AND BUILD ID. Every .py file starts with a plain copyright line naming Phil Mann as the authorized editor. The page
+(a meta tag and a comment) and the banner of the separate funnel.js and funnel.css carry the same line and a 12 character BUILD ID
+(a hash of the account, the run time and the version), so a copy of a page or of the code can be traced to the run that made it.
+The ID changes with every run and does not change what the page does.
+
 THE POPUP: COPY, HUBSPOT LINKS AND BACK
 ---------------------------------------
 * The copy icon next to a popup's title copies the list as Markdown, exactly as the popup is set now: the group (In the stage at
