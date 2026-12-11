@@ -1641,19 +1641,21 @@ window.__fs = function (DATA) {
   var dealFirstCache = null;
   function dealFirstMonths() {
     if (dealFirstCache) return dealFirstCache;
-    var ends = DATA.monthEndDays, K = ends.length, out = {};
+    var ends = DATA.monthEndDays, K = ends.length, out = {}, deals = {};
     var monthOf = function (day) { for (var k = 0; k < K; k++) if (ends[k] >= day) return k; return K; };
-    DEALS.deals.forEach(function (d) {
-      var c = d[DEAL_F.company], e = d[DEAL_F.entries];
+    DEALS.deals.forEach(function (d, n) {
+      var c = d[DEAL_F.company], e = d[DEAL_F.entries], seen = {};
       for (var p = 0; p + 1 < e.length; p += 2) {
         var k0 = monthOf(e[p + 1]);
         if (k0 >= K) continue;
         var m = out[e[p]] || (out[e[p]] = {});
         if (m[c] === undefined || k0 < m[c]) m[c] = k0;
+        if (seen[e[p]] === undefined || k0 < seen[e[p]]) seen[e[p]] = k0;      // this deal's first month in the stage
       }
+      for (var lv in seen) { var dl = deals[lv] || (deals[lv] = []); dl.push([n, seen[lv]]); }
     });
-    dealFirstCache = out;
-    return out;
+    dealFirstCache = { co: out, de: deals };
+    return dealFirstCache;
   }
 
   /** The companies that first reached lifecycle stage s in month k (row numbers, A to Z). */
@@ -1664,9 +1666,23 @@ window.__fs = function (DATA) {
   }
   /** The companies whose first deal in deal stage `lv` was in month k (row numbers, A to Z). */
   function newInDealStage(lv, k) {
-    var m = dealFirstMonths()[lv] || {}, out = [];
+    var m = dealFirstMonths().co[lv] || {}, out = [];
     for (var c in m) if (m[c] === k && rows[c]) out.push(+c);
     return byName(out);
+  }
+  /** The deals whose first month in deal stage `lv` was k (deal numbers, A to Z). */
+  function newDealsInStage(lv, k) {
+    var out = (dealFirstMonths().de[lv] || []).filter(function (t) { return t[1] === k; }).map(function (t) { return t[0]; });
+    return out.sort(function (a, b) {
+      var x = String(DEALS.deals[a][DEAL_F.name]).toLowerCase(), y = String(DEALS.deals[b][DEAL_F.name]).toLowerCase();
+      return x < y ? -1 : x > y ? 1 : a - b;
+    });
+  }
+  /** Markdown for a deal: its name linked to HubSpot, then its company. */
+  function dealLink(n) {
+    var d = DEALS.deals[n], nm = String(d[DEAL_F.name] || "(no name)").replace(/([\[\]\\])/g, "\\$1");
+    var base = (DATA.hubspotBase || "").replace("/record/0-2/", "/record/0-3/");
+    return (base && d[DEAL_F.id] ? "[" + nm + "](" + base + encodeURIComponent(d[DEAL_F.id]) + ")" : nm) + (rows[d[DEAL_F.company]] ? " (" + coLink(d[DEAL_F.company]) + ")" : "");
   }
   function byName(list) {
     return list.sort(function (a, b) { var x = (rows[a][0] || "").toLowerCase(), y = (rows[b][0] || "").toLowerCase(); return x < y ? -1 : x > y ? 1 : a - b; });
@@ -1711,15 +1727,16 @@ window.__fs = function (DATA) {
         dealTree(k).forEach(function (t) {
           t.stages.concat(t.closed).forEach(function (it) {
             var x = it.x, co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x], closed = it.lv.kind === "won" || it.lv.kind === "lost";
-            out.push([MONTHS[k], t.name, (closed ? "Closed > " + closedLabel(it.lv.name) : cleanName(it.lv.name)), co, k > 0 ? co - DEALS.everCompanies[k - 1][x] : "",
-                      de, k > 0 ? de - DEALS.everDeals[k - 1][x] : "", names(newInDealStage(it.lv.id, k))]);
+            out.push([MONTHS[k], t.name, (closed ? (closedLabel(it.lv.name).toLowerCase() === "closed" ? "Closed" : "Closed > " + closedLabel(it.lv.name)) : cleanName(it.lv.name)), co, k > 0 ? co - DEALS.everCompanies[k - 1][x] : "",
+                      de, k > 0 ? de - DEALS.everDeals[k - 1][x] : "", names(newInDealStage(it.lv.id, k)),
+                      withNew ? newDealsInStage(it.lv.id, k).map(dealLink).join("; ") : ""]);
           });
         });
       };
       for (var s = 0; s < S; s++) {
         if (!COPY_NAMES[s]) continue;
         if (s === cust) dealRows();                                       // the pipelines come just before Customer
-        out.push([MONTHS[k], "Funnel", COPY_NAMES[s], ever[s][k], k > 0 ? ever[s][k] - ever[s][k - 1] : "", "", "", names(newInStage(s, k))]);
+        out.push([MONTHS[k], "Funnel", COPY_NAMES[s], ever[s][k], k > 0 ? ever[s][k] - ever[s][k - 1] : "", "", "", names(newInStage(s, k)), ""]);
       }
       if (cust < 0) dealRows();
     }
@@ -1744,12 +1761,17 @@ window.__fs = function (DATA) {
           var x = it.x, co = DEALS.everCompanies[k][x], de = DEALS.everDeals[k][x];
           lines.push(indent(depth) + "* " + label + ": Companies " + fmtN(co) + delta(co, k > 0 ? DEALS.everCompanies[k - 1][x] : 0, k) +
                      ", Deals " + fmtN(de) + delta(de, k > 0 ? DEALS.everDeals[k - 1][x] : 0, k));
-          newLines(newInDealStage(it.lv.id, k), depth + 1);
+          if (withNew) {
+            newInDealStage(it.lv.id, k).forEach(function (i) { lines.push(indent(depth + 1) + "* Company: " + coLink(i)); });
+            newDealsInStage(it.lv.id, k).forEach(function (n) { lines.push(indent(depth + 1) + "* Deal: " + dealLink(n)); });
+          }
         };
         dealTree(k).forEach(function (t) {
           lines.push("* " + t.name);
           t.stages.forEach(function (it) { one(it, cleanName(it.lv.name), 1); });
-          if (t.closed.length) {
+          if (t.closed.length === 1 && closedLabel(t.closed[0].lv.name).toLowerCase() === "closed") {
+            one(t.closed[0], "Closed", 1);                    // a lone stage called Closed: one line, not "Closed:" over "Closed:"
+          } else if (t.closed.length) {
             lines.push(indent(1) + "* Closed:");
             t.closed.forEach(function (it) { one(it, closedLabel(it.lv.name), 2); });
           }
@@ -3993,10 +4015,11 @@ window.__fs = function (DATA) {
     if (expWhat === "funnel") {
       var only = copyMonths(copyNow);
       if (expFormat === "csv" || expFormat === "md") {
-        var heads = ["Month", "Section", "Stage", "Companies", "New companies", "Deals", "New deals", "New company names"];
+        var heads = ["Month", "Section", "Stage", "Companies", "New companies", "Deals", "New deals", "New company names", "New deal names"];
         var keep = [0, 1, 2, 3, 4];                       // columns used: the deal columns need the deal stages, the names need Show New
         if (DEALS && copyDeals) keep.push(5, 6);
-        if (copyNew && showNewApplies(only)) keep.push(7);
+        if (copyNew && showNewApplies(only)) keep.push(7, 8);       // new company names, and new deal names when the deal stages are in
+        if (!(DEALS && copyDeals) && keep[keep.length - 1] === 8) keep.pop();
         table = { headers: keep.map(function (c) { return heads[c]; }),
                   body: funnelRows(only).map(function (r) { return keep.map(function (c) { return r[c]; }); }) };
       } else text = funnelText(only);
@@ -4063,7 +4086,7 @@ window.__fs = function (DATA) {
                                run: function () { copyDeals = !copyDeals; } });
         var newOk = showNewApplies(copyMonths(copyNow));
         list.push({ text: "Show New", checked: copyNew && newOk, disabled: !newOk, keepOpen: true,
-                    title: newOk ? "Under each stage, list the companies that first reached it this month (the ones in its (+n) number)"
+                    title: newOk ? "Under each stage, list the companies (and, in the deal stages, the deals) that first reached it this month: the ones in its (+n) numbers"
                                  : "Only for the Current month: choose Current month (or a Dates range that is only the newest month) to use this",
                     run: function () { copyNew = !copyNew; } });
       }
