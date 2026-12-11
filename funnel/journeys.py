@@ -281,7 +281,7 @@ def step3_build_stage_paths(ctx: Context) -> None:
         events = []                                           # list of (moment, level)
         for s, lvl in STAGE_LEVEL.items():
             v = stage_dates[s][i]
-            if not pd.isna(v):
+            if v == v:                                        # not NaT (NaT never equals itself; cheaper than pd.isna)
                 t = pd.Timestamp(v)
                 if t.normalize() <= c0.normalize():  # pyright: ignore[reportAttributeAccessIssue]  (neither is ever NaT here)
                     t = c0                                    # same day (or earlier) as creation = "at creation"
@@ -404,7 +404,7 @@ def stamped_events(i: int, stage_dates: dict, stage_level: dict, backfill: pd.Ti
     events = []
     for name, level in stage_level.items():
         value = stage_dates[name][i]
-        if pd.isna(value):
+        if value != value:                                    # NaT
             continue
         moment = pd.Timestamp(value)
         if backfill is not None and moment == backfill:
