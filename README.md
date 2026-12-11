@@ -556,13 +556,16 @@ Export > Funnel writes one block per month, every stage a bullet, with the deal 
         * Won: Companies 24 (~), Deals 30 (~)
         * Lost: Companies 9 (+1), Deals 14 (+3)
   * Customer: 726 (~)
-"~" means no change since the month before. In "Closed:" the leading word "Closed" is dropped from the stage name. CSV and MD
-use the same order (Section = the pipeline, Stage = "Closed > Won").
-"Show New" (Export menu, off at first) only works for the Current month. It lists, under each stage, the companies that FIRST
-reached it that month, the same companies as the (+n) number. In the deal stages it also lists the deals that first reached the
-stage ("Company: ..." and "Deal: ..." lines, the deal with its company in brackets), the same as the Deals (+n) number. CSV and MD get
-"New company names" and "New deal names" columns. Names are Markdown links to HubSpot. A pipeline whose only closed stage is
-called "Closed" is written as one "Closed: ..." line, not "Closed:" over "Closed:".
+"∼" (the tilde operator, which looks like ~ but never starts strike-through in Markdown) means no change since the month before. In
+"Closed:" the leading word "Closed" is dropped from the stage name. CSV and MD use the same order (Section = the pipeline, Stage =
+"Closed > Won").
+"Show New" (Export menu, off at first) only works for the Current month. Under each stage that had new arrivals it writes the line
+"New in this stage this month:" and then ONE bullet, "Companies: A, B, C" (the companies that FIRST reached the stage that month, the
+same companies as the (+n) number). In the deal stages a second bullet, "Deals: ...", lists the deals that first reached the stage
+(each deal with its company in brackets), the same as the Deals (+n) number. The newest arrivals come first (by the day they entered
+the stage) and only the newest 25 are written, followed by "(+x more)". CSV and MD get "New company names" and "New deal names"
+columns with every name, also newest first. Names are Markdown links to HubSpot; a "~" in a name is escaped. A pipeline whose only
+closed stage is called "Closed" is written as one "Closed: ..." line, not "Closed:" over "Closed:".
 
 THE POPUP: COPY, HUBSPOT LINKS AND BACK
 ---------------------------------------
