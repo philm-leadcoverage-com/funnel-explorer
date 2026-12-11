@@ -226,7 +226,7 @@ def step1_load_and_check_export(ctx: Context) -> None:
     labels = list(LABELS)
     copy_names = [COPY_FULL_NAMES.get(_key, "") for _key in BUCKET_KEYS]
     _current = stage_text_norm.value_counts()
-    counts = {n: sum(1 for v in stage_dates.get(n, []) if not pd.isna(v)) + int(_current.get(n, 0)) for n in LV}
+    counts = {n: sum(1 for v in stage_dates.get(n, []) if v == v) + int(_current.get(n, 0)) for n in LV}
     _own = own_first_name(SUB_LEVEL, LV, display, typos, counts)
     if _own and normalize(_own) != "subscriber":
         labels[SUB_LEVEL] = copy_names[SUB_LEVEL] = _own
