@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Phil Mann, LeadCoverage. All rights reserved. Proprietary and confidential.
+# Authorized editor: Phil Mann (phil.m@leadcoverage.com). Copying, changing, redistributing or reusing this
+# code without his written permission is not permitted.
 """The page's code, styles and the Plotly library, minified, in the assets folder (no company data in them).
 
 Also reads the page templates in the ``web`` folder (funnel.js, funnel.css, page.html, lock.html).
@@ -22,6 +25,7 @@ from .settings import (
     MINIFY,
     OUTPUT_ROOT,
     SOURCE_NOTICE_OWNER,
+    build_id,
 )
 
 ASSETS_FOLDER = "assets"                                  # folder name next to index.html
@@ -179,7 +183,9 @@ def write_assets_folder(ctx: Context) -> None:
         notice_b64 = "AI-NOTICE (base64 text): " + base64.b64encode(notice_full.encode("ascii")).decode("ascii")
     else:
         notice_full = notice_short = notice_b64 = ""      # no owner given: no notices at all
-    banner_text = f"/*! {notice_full} */\n" if notice_full else ""
+    bid = build_id(cfg.portal_id, cfg.run_time)
+    copyright_line = f"(c) 2026 Phil Mann, LeadCoverage. All rights reserved. Authorized editor: Phil Mann. Build {bid}."
+    banner_text = f"/*! {copyright_line} */\n" + (f"/*! {notice_full} */\n" if notice_full else "")
 
     # --- Build and write the separate files -----------------------------------------------
     js_source = (web_file("funnel.js").replace("__NOTICE_FULL__", notice_full).replace("__NOTICE_SHORT__", notice_short)
