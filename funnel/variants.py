@@ -146,6 +146,19 @@ def build_variants(ctx: Context) -> dict:
             combos += [{"orphans": 1, **({"only": m} if m else {})} for m in ("", "deals", "won")]
         combos = [{**c, "deals_open": d} for d in (0, 1) for c in combos
                   if d == 0 or not (c.get("hide_pre") or c.get("show_excluded"))]
+    # A chart with no company in it (for example "Only companies with deals" when no deal matched a company) cannot be drawn:
+    # leave such versions out. The menu greys out the matching choice (dims "deals_only" / "won_only").
+    def is_empty(flags: dict) -> bool:
+        if not (flags.get("only") or flags.get("orphans")):
+            return False
+        probe = dataclasses.replace(ctx, variant=flags)
+        with contextlib.redirect_stdout(io.StringIO()):
+            step2_filter_companies(probe)
+        return not probe.all_idx
+    if ctx.deals is not None:
+        combos = [c for c in combos if not is_empty(c)]
+        for mode, dim in (("deals", "deals_only"), ("won", "won_only")):
+            dims[dim] = any(c.get("only") == mode and not c.get("orphans") for c in combos)
     if os.environ.get("FUNNEL_FAST"):                      # developer shortcut: only the default version (and its open twin)
         combos = [c for c in combos if not c.get("only") and not any(v for k, v in c.items() if k != "deals_open")]
     out = {}

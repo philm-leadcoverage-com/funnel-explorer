@@ -3634,10 +3634,11 @@ window.__fs = function (DATA) {
       });
       list.push({ sep: true });
       if (DEALS) {
-        [["deals", "Only companies with deals", "Only the companies that have at least one deal. Every number changes."],
-         ["won", "Only companies with closed-won deals", "Only the companies that have at least one closed-won deal. Every number changes."]
+        [["deals", "Only companies with deals", "Only the companies that have at least one deal. Every number changes.", DIMS.deals_only !== false],
+         ["won", "Only companies with closed-won deals", "Only the companies that have at least one closed-won deal. Every number changes.", DIMS.won_only !== false]
         ].forEach(function (o) {
-          list.push({ text: o[1], checked: VAR.only === o[0], title: o[2],
+          list.push({ text: o[1], checked: VAR.only === o[0], disabled: !o[3] && VAR.only !== o[0],
+                      title: o[3] || VAR.only === o[0] ? o[2] : "No company matches yet (no deal is connected to a company in this export)",
                       run: function () { switchVersion({ only: VAR.only === o[0] ? "" : o[0] }); } });
         });
         if (DEALS.orphans) {
